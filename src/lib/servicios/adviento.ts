@@ -26,45 +26,56 @@ export const ULTIMO_DIA_CANJE = "2026-12-31"
 /** Cuántos casilleros tiene el calendario. */
 export const CASILLEROS = 24
 
+/** El arranque de verdad: medianoche del 1 de diciembre en Argentina. */
+export const ARRANQUE_ISO = PRIMER_DIA + "T03:00:00.000Z"
+
+/**
+ * Premios con stock limitado: `{ número de premio: cuántas veces puede salir }`.
+ *
+ * El kit de regalo son 4 kits de verdad, que se acaban. Cuando se repartieron
+ * los 4, ese premio sale del bolillero y el sorteo sigue con los otros 23.
+ */
+export const CUPOS: Readonly<Record<number, number>> = {
+  3: 4, // "Reservá un tratamiento y llevate un kit de regalo"
+}
+
 export type Premio = { id: number; texto: string }
 
-/** Las 24 promociones, tal cual las escribió Leri. */
+/**
+ * Las 24 promociones, como las escribió Leri (30 de noviembre de 2026).
+ *
+ * Se corrigieron sólo tildes y puntuación; ni una palabra más. El número es un
+ * identificador interno: NO es el día en que sale ni el orden en que se
+ * reparten — la sorpresa se sortea.
+ */
 export const PREMIOS: readonly Premio[] = [
-  { id: 1, texto: "Facial a $30.000." },
-  { id: 2, texto: "Venite con una amiga nueva: pagan $30.000 cada una por su facial." },
-  { id: 3, texto: "Reservá tu facial al precio habitual y llevate un kit de regalo." },
-  { id: 4, texto: "Con tu facial, tenés una zona de presoterapia de regalo." },
-  {
-    id: 5,
-    texto:
-      "Recovery 2x1: venís con una amiga el mismo día y a la misma hora; las dos disfrutan presoterapia + cabina de ozono.",
-  },
-  {
-    id: 6,
-    texto:
-      "Radiofrecuencia facial 2x1: dos personas, el mismo día y a la misma hora, por $55.000 entre las dos.",
-  },
-  { id: 7, texto: "Radiofrecuencia facial individual: 25% de descuento; queda en $41.250." },
-  { id: 8, texto: "Vela Slim + electrodos, una zona: 15% de descuento." },
-  { id: 9, texto: "Depi definitiva: 15% de descuento en un pack." },
+  { id: 1, texto: "Un facial a $30.000." },
+  { id: 2, texto: "Traé a una amiga nueva y pagan $30.000 cada una por su facial." },
+  { id: 3, texto: "Reservá un tratamiento y llevate un kit de regalo." },
+  { id: 4, texto: "Con tu facial, tenés una sesión de presoterapia de regalo." },
+  { id: 5, texto: "Tenés un 2x1 en Recovery (recuperación y relajación muscular)." },
+  { id: 6, texto: "2x1 en Radiofrecuencia facial." },
+  { id: 7, texto: "25% de descuento en Radiofrecuencia." },
+  { id: 8, texto: "15% de descuento en Vela Slim + Vela Up (paquete)." },
+  { id: 9, texto: "15% de descuento en un pack de Depi definitiva." },
   { id: 10, texto: "Limpieza de espalda + peeling: $40.000." },
-  { id: 11, texto: "Oxígeno + radiofrecuencia: 25% de descuento." },
+  { id: 11, texto: "25% de descuento en Oxígeno + radiofrecuencia." },
   {
     id: 12,
-    texto: "Con un facial, tenés de regalo la aplicación de exosomas nacionales con Dermapen.",
+    texto: "Con tu facial, tenés de regalo la aplicación de exosomas nacionales con Dermapen.",
   },
-  { id: 13, texto: "HIFU facial o corporal: 20% de descuento." },
-  { id: 14, texto: "Bronceado sin sol: 15% de descuento." },
-  { id: 15, texto: "Masajes corporales: 15% de descuento." },
-  { id: 16, texto: "Dermapen hidratante: $35.000." },
-  { id: 17, texto: "Con tu facial, tenés de regalo una sesión de electrodos a elección." },
-  { id: 18, texto: "Pack de dos faciales: 15% de descuento." },
-  { id: 19, texto: "Vela Slim, una zona: 15% de descuento." },
-  { id: 20, texto: "Pack corporal: 25% de descuento." },
-  { id: 21, texto: "Una sesión de presoterapia: 20% de descuento." },
-  { id: 22, texto: "Pack de electrodos: 15% de descuento." },
-  { id: 23, texto: "Masaje + presoterapia: 30% de descuento en el combo." },
-  { id: 24, texto: "Elegí una gift card y obtené 20% de descuento." },
+  { id: 13, texto: "Tenés la zona de Vela Up a $10.000." },
+  { id: 14, texto: "15% de descuento en Bronceado sin sol." },
+  { id: 15, texto: "15% de descuento en Masajes corporales." },
+  { id: 16, texto: "Dermapen hidratante a $35.000." },
+  { id: 17, texto: "Con tu facial, tenés de regalo una sesión de Vela Up." },
+  { id: 18, texto: "15% de descuento en un pack de dos faciales." },
+  { id: 19, texto: "15% de descuento en Vela Slim por una zona." },
+  { id: 20, texto: "25% de descuento en un pack corporal." },
+  { id: 21, texto: "20% de descuento en una sesión de presoterapia." },
+  { id: 22, texto: "15% de descuento en un pack de electrodos." },
+  { id: 23, texto: "30% de descuento en Masajes + presoterapia." },
+  { id: 24, texto: "15% de descuento en un pack de Vela Up." },
 ] as const
 
 export function premioPorId(id: number): Premio | null {
@@ -115,12 +126,24 @@ export const FILAS_DEL_ARBOL: readonly (readonly number[])[] = [
 ]
 export const REGALOS_DEL_ARBOL: readonly number[] = [22, 24, 23]
 
-/** Sortea una sorpresa. Todas las promos tienen la misma chance. */
-export function sortearPremio(azar: () => number = Math.random): Premio {
-  const i = Math.floor(azar() * PREMIOS.length)
+/**
+ * Sortea una sorpresa entre las que todavía quedan. Todas las que están en el
+ * bolillero tienen la misma chance.
+ *
+ * `agotados` son los premios con cupo que ya se repartieron del todo. Si por
+ * algún motivo se agotaran TODOS, se sortea entre los 24 igual: es preferible
+ * repetir un premio antes que dejar a alguien sin nada.
+ */
+export function sortearPremio(
+  azar: () => number = Math.random,
+  agotados: ReadonlySet<number> = new Set()
+): Premio {
+  const bolillero = PREMIOS.filter((p) => !agotados.has(p.id))
+  const lista = bolillero.length ? bolillero : PREMIOS
+  const i = Math.floor(azar() * lista.length)
   // Math.random() nunca devuelve 1, pero si alguien pasa su propio azar no se
   // va a caer por un borde.
-  return PREMIOS[Math.min(Math.max(i, 0), PREMIOS.length - 1)]
+  return lista[Math.min(Math.max(i, 0), lista.length - 1)]
 }
 
 // Sin I, O, 0 ni 1: el código se dicta por teléfono y se lee de una captura.

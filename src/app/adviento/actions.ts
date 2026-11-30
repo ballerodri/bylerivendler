@@ -8,6 +8,8 @@ import {
   CAMPANA,
   CASILLEROS,
   casilleroDeHoy,
+  ARRANQUE_ISO,
+  CUPOS,
   estadoCalendario,
   generarCodigo,
   linkParaLeri,
@@ -203,8 +205,23 @@ export async function jugar(input: {
   const ya = await buscarPorTelefono(tel.clave)
   if (ya) return { ok: true, sorpresa: aSorpresa(ya, quien.nombre, quien.apellido), yaLaTenia: true }
 
-  // El sorteo: acá, en el servidor, una sola vez.
-  const premio = sortearPremio()
+  // El sorteo: acá, en el servidor, una sola vez, y sin los premios que ya se
+  // agotaron. Sólo cuentan las jugadas de diciembre: las pruebas del salón no
+  // tienen que gastar los 4 kits antes de que empiece.
+  const agotados = new Set<number>()
+  for (const [idTexto, cupo] of Object.entries(CUPOS)) {
+    const id = Number(idTexto)
+    const { count, error: errCupo } = await db()
+      .from("advent_picks")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign", CAMPANA)
+      .eq("prize_id", id)
+      .gte("created_at", ARRANQUE_ISO)
+    // Si no se puede contar, se saca del bolillero: mejor no entregarlo que
+    // entregar de más algo que es un stock real.
+    if (errCupo || (count ?? 0) >= cupo) agotados.add(id)
+  }
+  const premio = sortearPremio(Math.random, agotados)
 
   // El código podría chocar con uno ya dado (la base no deja repetirlo):
   // se reintenta con otro.

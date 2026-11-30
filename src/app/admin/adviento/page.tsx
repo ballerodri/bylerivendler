@@ -1,7 +1,14 @@
 import { createClient as createAdminClient } from "@supabase/supabase-js"
 import { createClient as createSsrClient } from "@/lib/supabase/server"
 import { requireAdmin, getStaffProfile } from "@/lib/staff"
-import { CAMPANA, PRIMER_DIA, premioPorId, telefonoLindo, clavePorTelefono } from "@/lib/servicios/adviento"
+import {
+  CAMPANA,
+  CUPOS,
+  ARRANQUE_ISO,
+  premioPorId,
+  telefonoLindo,
+  clavePorTelefono,
+} from "@/lib/servicios/adviento"
 import JugadaRow from "./jugada-row"
 import PruebaSwitch from "./prueba-switch"
 import { flagPrendido, ADVIENTO_PRUEBA } from "@/lib/app-settings"
@@ -18,7 +25,7 @@ import { estadoCalendario } from "@/lib/servicios/adviento"
 export const dynamic = "force-dynamic"
 
 /** El arranque real de la campaña: medianoche en Argentina (UTC-3). */
-const ARRANQUE = PRIMER_DIA + "T03:00:00.000Z"
+const ARRANQUE = ARRANQUE_ISO
 
 type Fila = {
   id: string
@@ -123,6 +130,19 @@ export default async function AdminAdvientoPage({
     desde += filas.length
   }
 
+  // Los premios con stock: cuántos se entregaron de los que hay.
+  const entregados: { texto: string; dados: number; cupo: number }[] = []
+  for (const [idTexto, cupo] of Object.entries(CUPOS)) {
+    const id = Number(idTexto)
+    const { count } = await admin
+      .from("advent_picks")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign", CAMPANA)
+      .eq("prize_id", id)
+      .gte("created_at", ARRANQUE)
+    entregados.push({ texto: premioPorId(id)?.texto ?? `Premio ${id}`, dados: count ?? 0, cupo })
+  }
+
   const esNueva = (f: Fila) => !telefonosDeClientas.has(f.phone_key)
   // Una jugada anterior al 1 de diciembre es una prueba del salón: no cuenta.
   const esPrueba = (f: Fila) => f.created_at < ARRANQUE
@@ -167,6 +187,16 @@ export default async function AdminAdvientoPage({
       </p>
 
       {esAdmin && <PruebaSwitch prendido={enPrueba} enDiciembre={enDiciembre} />}
+
+      {entregados.map((e) => (
+        <p className="adm-sub" key={e.texto} style={{ margin: "0 0 4px" }}>
+          <strong>
+            {e.dados} de {e.cupo}
+          </strong>{" "}
+          entregados · {e.texto}
+          {e.dados >= e.cupo ? " — se agotó, ya no sale más" : ""}
+        </p>
+      ))}
 
       <form className="adm-card" method="get" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
         <input

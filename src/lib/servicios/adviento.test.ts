@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
   PREMIOS,
   CASILLEROS,
+  CUPOS,
   estadoCalendario,
   sortearPremio,
   generarCodigo,
@@ -69,6 +70,25 @@ describe("sortearPremio — tiene que ser sorpresa de verdad", () => {
     expect(sortearPremio(() => 0).id).toBe(1)
     expect(sortearPremio(() => 0.999999).id).toBe(24)
     expect(sortearPremio(() => 1).id).toBe(24)
+  })
+})
+
+describe("cupos — el kit de regalo son 4 kits de verdad", () => {
+  it("el premio 3 tiene cupo 4", () => {
+    expect(CUPOS[3]).toBe(4)
+  })
+  it("un premio agotado no vuelve a salir, nunca", () => {
+    const agotados = new Set([3])
+    for (let i = 0; i < 3000; i++) expect(sortearPremio(Math.random, agotados).id).not.toBe(3)
+  })
+  it("con uno agotado siguen saliendo los otros 23", () => {
+    const vistos = new Set<number>()
+    for (let i = 0; i < 5000; i++) vistos.add(sortearPremio(Math.random, new Set([3])).id)
+    expect(vistos.size).toBe(23)
+  })
+  it("si se agotaran todos, igual entrega algo (nadie se queda sin premio)", () => {
+    const todos = new Set(PREMIOS.map((p) => p.id))
+    expect(sortearPremio(Math.random, todos)).toBeTruthy()
   })
 })
 
