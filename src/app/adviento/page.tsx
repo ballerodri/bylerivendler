@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { estadoCalendario, casilleroDeHoy } from "@/lib/servicios/adviento"
+import { estadoCalendario } from "@/lib/servicios/adviento"
 import { isActiveStaffSession } from "@/lib/staff"
 import { flagPrendido, ADVIENTO_PRUEBA } from "@/lib/app-settings"
 import { ADDRESS_LINE, ADDRESS_AREA } from "@/lib/location"
@@ -45,7 +45,7 @@ export default async function AdvientoPage() {
               ? "24 sorpresas para tu piel. Arranca el 1 de diciembre."
               : estado === "terminado"
                 ? "Terminó el 31 de diciembre. ¡Gracias por jugar!"
-                : "Cada día se abre una esfera distinta. Abrís una sola, y no sabés qué hay detrás."}
+                : "Detrás de cada esfera hay una sorpresa. Elegís la que quieras, pero una sola."}
           </p>
         </header>
 
@@ -67,7 +67,7 @@ export default async function AdvientoPage() {
           <div className="adv__card">
             <p className="adv__fine" style={{ textAlign: "center" }}>
               {estado === "antes"
-                ? "Volvé el 1 de diciembre, elegí tu número y descubrí qué te toca."
+                ? "Volvé el 1 de diciembre, elegí tu esfera y descubrí qué te toca."
                 : "Las sorpresas se podían usar hasta el 31 de diciembre."}
             </p>
             <a className="adv__btn adv__btn--ghost" href="/reserva">
@@ -75,7 +75,7 @@ export default async function AdvientoPage() {
             </a>
           </div>
         ) : (
-          <AdvientoClient puedeElegir={estado === "abierto"} casilleroHoy={casilleroDeHoy()} />
+          <AdvientoClient puedeElegir={estado === "abierto"} />
         )}
 
         <footer className="adv__foot">

@@ -9,6 +9,12 @@ import { whatsappLink } from "../whatsapp"
  * puede tocar distinto — y por eso no sirve de nada que se cuenten entre ellas
  * qué les salió.
  *
+ * De ahí que las esferas NO se gasten: como no deciden nada, tacharlas a
+ * medida que se eligen sólo pondría un techo de 24 clientas en todo diciembre,
+ * justo en la acción hecha para traer gente nueva. Cada una elige la que
+ * quiera, cualquier día; el límite es una sorpresa por persona, y esa cuenta
+ * la lleva el celular.
+ *
  * Todo lo que se puede probar vive acá: el sorteo, el código, la ventana de
  * fechas y el teléfono. El sorteo ocurre en el SERVIDOR (ver
  * `src/app/adviento/actions.ts`): si se hiciera en el teléfono, recargar la
@@ -95,20 +101,6 @@ export function estadoCalendario(ahora: Date = new Date()): EstadoCalendario {
   if (hoy <= ULTIMO_DIA_ELECCION) return "abierto"
   if (hoy <= ULTIMO_DIA_CANJE) return "solo-canje"
   return "terminado"
-}
-
-/**
- * El casillero que se puede abrir HOY: el 5 de diciembre, el 5. Fuera del 1 al
- * 24 de diciembre devuelve null (no hay casillero del día).
- *
- * Esta es la regla del calendario de adviento de verdad: no se elige un
- * número, se abre el del día. Los de atrás ya pasaron y los de adelante
- * todavía no.
- */
-export function casilleroDeHoy(ahora: Date = new Date()): number | null {
-  const hoy = arPartsFromUtc(ahora).dateStr
-  if (hoy < PRIMER_DIA || hoy > ULTIMO_DIA_ELECCION) return null
-  return Number(hoy.slice(8, 10))
 }
 
 /**

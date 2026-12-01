@@ -7,7 +7,6 @@ import { flagPrendido, ADVIENTO_PRUEBA } from "@/lib/app-settings"
 import {
   CAMPANA,
   CASILLEROS,
-  casilleroDeHoy,
   ARRANQUE_ISO,
   CUPOS,
   estadoCalendario,
@@ -193,12 +192,11 @@ export async function jugar(input: {
   if (!Number.isFinite(casillero) || casillero < 1 || casillero > CASILLEROS)
     return { ok: false, error: "Ese casillero no existe." }
 
-  // La regla del calendario: se abre el del DÍA. Fuera de diciembre (o sea, en
-  // prueba) no hay casillero del día y vale cualquiera, para poder recorrerlo.
-  const delDia = casilleroDeHoy()
-  if (delDia !== null && casillero !== delDia)
-    return { ok: false, error: `Hoy se abre el ${delDia}. Los demás no se pueden tocar.` }
-
+  // Cualquier esfera, cualquier día: la esfera no decide el premio, así que
+  // reservarlas sólo limitaría a 24 las clientas de todo diciembre. El único
+  // límite es una sorpresa por persona, y lo aplica la búsqueda por celular de
+  // acá abajo (más el índice único de la base, que es el que no se puede
+  // esquivar ni con dos pestañas a la vez).
   if (await demasiados("guardar"))
     return { ok: false, error: "Estamos recibiendo muchas jugadas desde tu conexión. Probá en unos minutos." }
 

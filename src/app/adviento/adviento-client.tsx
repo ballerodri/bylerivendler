@@ -20,16 +20,7 @@ type Paso =
 
 const TONOS = ["adv__door--a", "adv__door--b", "adv__door--c", "adv__door--d"]
 
-export default function AdvientoClient({
-  puedeElegir,
-  casilleroHoy,
-}: {
-  puedeElegir: boolean
-  /** El casillero que se abre hoy. En null (fuera de diciembre, probando) se
-   *  puede abrir cualquiera. Viene del SERVIDOR: el reloj del visitante no
-   *  decide qué día es. */
-  casilleroHoy: number | null
-}) {
+export default function AdvientoClient({ puedeElegir }: { puedeElegir: boolean }) {
   const [paso, setPaso] = useState<Paso>({ tipo: "datos" })
   // El "atrás" del teléfono tiene que retroceder UN paso, no sacarte de la
   // página (mismo criterio que el asistente de reserva). Cada paso deja una
@@ -111,6 +102,20 @@ export default function AdvientoClient({
           <p className="adv__prize-text">{s.premio}</p>
         </div>
 
+        {/* Si la sorpresa ya estaba guardada, hay que DECIRLO. Si no, parece
+            que el sorteo está trucado: la persona vuelve a entrar con otro
+            nombre, le sale lo mismo y concluye que el número manda. Y lo que
+            pasó es lo contrario — la reconocimos por el celular. */}
+        {paso.yaLaTenia && (
+          <p className="adv__nota">
+            {otroNumero
+              ? `Tocaste la ${paso.tocado}, pero con este celular ya se había abierto la ${s.casillero}.`
+              : `Con este celular ya se había abierto la esfera ${s.casillero}.`}{" "}
+            Es <strong>una sorpresa por persona</strong>, así que esta sigue siendo la tuya. No se
+            vuelve a sortear.
+          </p>
+        )}
+
         <div className="adv__code">
           <span>{s.codigo}</span>
           <button className="adv__copiar" type="button" onClick={() => copiar(s.codigo)}>
@@ -125,12 +130,6 @@ export default function AdvientoClient({
           Ver turnos disponibles
         </a>
 
-        {otroNumero && (
-          <p className="adv__fine">
-            Ya habías abierto la {s.casillero}: esa es tu sorpresa.
-          </p>
-        )}
-
         <p className="adv__fine">
           {s.nombre}, mostrale este código a Leri. Lo podés usar hasta el 31 de diciembre, y es una
           sorpresa por persona.
@@ -141,43 +140,26 @@ export default function AdvientoClient({
 
   // ── Paso 2b: elegir el casillero ───────────────────────────────────────
   if (paso.tipo === "elegir") {
-    const libre = casilleroHoy === null // probando: se puede abrir cualquiera
-    const esferas = (n: number, regalo: boolean) => {
-      const esDeHoy = libre || n === casilleroHoy
-      const yaPaso = casilleroHoy !== null && n < casilleroHoy
-      return (
-        <button
-          key={n}
-          type="button"
-          className={
-            (regalo ? "adv__gift" : `adv__door ${TONOS[n % TONOS.length]}`) +
-            (esDeHoy ? " adv__door--hoy" : "") +
-            (yaPaso ? " adv__door--paso" : "")
-          }
-          onClick={() => elegir(n)}
-          disabled={cargando || !esDeHoy}
-          aria-label={
-            esDeHoy
-              ? `Abrir la esfera de hoy, la ${n}`
-              : yaPaso
-                ? `La ${n} se abrió el ${n} de diciembre`
-                : `La ${n} se abre el ${n} de diciembre`
-          }
-          title={esDeHoy ? undefined : `Se abre el ${n} de diciembre`}
-        >
-          <span>{n}</span>
-        </button>
-      )
-    }
+    // Las 24 están abiertas siempre. Ninguna se reserva: la esfera no decide
+    // el premio (se sortea), así que tacharlas no repartiría mejor nada — sólo
+    // dejaría afuera a la clienta número 25.
+    const esferas = (n: number, regalo: boolean) => (
+      <button
+        key={n}
+        type="button"
+        className={regalo ? "adv__gift" : `adv__door ${TONOS[n % TONOS.length]}`}
+        onClick={() => elegir(n)}
+        disabled={cargando}
+        aria-label={`Abrir la esfera ${n}`}
+      >
+        <span>{n}</span>
+      </button>
+    )
 
     return (
       <>
         <p className="adv__sub" style={{ textAlign: "center" }}>
-          {cargando
-            ? "Abriendo tu sorpresa…"
-            : libre
-              ? "Estás probando: tocá la esfera que quieras."
-              : `Hoy se abre la ${casilleroHoy}. Tocala y mirá qué te tocó.`}
+          {cargando ? "Abriendo tu sorpresa…" : "Tocá la esfera que más te guste. Abrís una sola."}
         </p>
         {error && (
           <p className="adv__error" role="alert">
@@ -286,7 +268,7 @@ export default function AdvientoClient({
       )}
 
       <button className="adv__btn" type="submit" disabled={cargando}>
-        {cargando ? "Un segundo…" : puedeElegir ? "Abrir la esfera de hoy" : "Ver mi sorpresa"}
+        {cargando ? "Un segundo…" : puedeElegir ? "Elegir mi esfera" : "Ver mi sorpresa"}
       </button>
 
       <p className="adv__fine">

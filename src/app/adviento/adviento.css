@@ -164,6 +164,20 @@
   color: var(--gold);
 }
 
+/* El aviso de "esta sorpresa ya estaba abierta". No es un error (no hizo nada
+   mal), pero tiene que leerse antes que el código: si pasa desapercibido, el
+   sorteo parece arreglado. */
+.adv__nota {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--paper-deep);
+  border-left: 3px solid var(--gold);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
 .adv__error {
   margin: 0;
   font-size: 13px;
@@ -344,33 +358,13 @@
   outline-offset: 3px;
 }
 
-/* La del día: late, para que no haya que buscarla. */
-.adv__door--hoy,
-.adv__gift.adv__door--hoy {
-  animation: adv-latido 2.2s ease-in-out infinite;
-}
-
-@keyframes adv-latido {
-  0%,
-  100% {
-    box-shadow: 0 6px 12px var(--shadow), 0 0 0 0 rgba(182, 138, 95, 0.55);
-  }
-  50% {
-    box-shadow: 0 6px 12px var(--shadow), 0 0 0 9px rgba(182, 138, 95, 0);
-  }
-}
-
-/* Las que no son de hoy no se pueden tocar: las de atrás ya pasaron y las de
-   adelante todavía no. */
+/* Las 24 están siempre disponibles. Lo único que las apaga es el instante en
+   que se está abriendo una: así el árbol entero queda quieto y nadie alcanza a
+   tocar una segunda mientras la primera viaja al servidor. */
 .adv__door:disabled,
 .adv__gift:disabled {
-  cursor: not-allowed;
-  filter: grayscale(0.5) opacity(0.5);
-}
-
-.adv__door--paso:disabled,
-.adv__gift.adv__door--paso:disabled {
-  filter: grayscale(0.8) opacity(0.35);
+  cursor: progress;
+  filter: grayscale(0.4) opacity(0.6);
 }
 
 /* ── La sorpresa ──────────────────────────────────────────────────────── */
