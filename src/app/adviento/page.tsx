@@ -80,7 +80,11 @@ export default async function AdvientoPage() {
 
         <footer className="adv__foot">
           <span>{ADDRESS_LINE} · {ADDRESS_AREA}</span>
-          <span>Una sorpresa por persona. Válida hasta el 31 de diciembre.</span>
+          {/* Las DOS fechas, porque son distintas y la que se olvida es la
+              primera: el 26 no sirve de nada enterarse de que había que elegir
+              antes del 24. */}
+          <span>Elegís tu esfera hasta el 24 de diciembre.</span>
+          <span>El premio lo canjeás hasta el 31. Una sorpresa por persona.</span>
         </footer>
       </div>
     </div>

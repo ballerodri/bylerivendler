@@ -20,6 +20,23 @@ type Paso =
 
 const TONOS = ["adv__door--a", "adv__door--b", "adv__door--c", "adv__door--d"]
 
+/**
+ * Qué tono lleva cada esfera, de la 1 a la 21 (las 22, 23 y 24 son los
+ * regalos del pie y tienen el suyo).
+ *
+ * Elegidos a mano. Calcularlo con `n % 4` es más corto, pero con los números
+ * en orden pinta diagonales perfectas y el árbol se ve como una tabla. Acá no
+ * hay dos vecinas del mismo color y las repeticiones caen salteadas.
+ */
+const TONO_DE = [
+  1, // 1
+  3, 0, // 2-3
+  2, 1, 3, // 4-6
+  0, 3, 2, 1, // 7-10
+  1, 2, 0, 3, 2, // 11-15
+  3, 0, 1, 2, 0, 3, // 16-21
+]
+
 export default function AdvientoClient({ puedeElegir }: { puedeElegir: boolean }) {
   const [paso, setPaso] = useState<Paso>({ tipo: "datos" })
   // El "atrás" del teléfono tiene que retroceder UN paso, no sacarte de la
@@ -147,7 +164,7 @@ export default function AdvientoClient({ puedeElegir }: { puedeElegir: boolean }
       <button
         key={n}
         type="button"
-        className={regalo ? "adv__gift" : `adv__door ${TONOS[n % TONOS.length]}`}
+        className={regalo ? "adv__gift" : `adv__door ${TONOS[TONO_DE[n - 1] ?? 0]}`}
         onClick={() => elegir(n)}
         disabled={cargando}
         aria-label={`Abrir la esfera ${n}`}

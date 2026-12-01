@@ -203,4 +203,8 @@ describe("el árbol", () => {
   it("las filas crecen de a una esfera, como un árbol", () => {
     expect(FILAS_DEL_ARBOL.map((f) => f.length)).toEqual([1, 2, 3, 4, 5, 6])
   })
+  it("se leen en orden, del 1 al 24 (desordenadas parecen un error)", () => {
+    const comoSeLeen = [...FILAS_DEL_ARBOL.flat(), ...REGALOS_DEL_ARBOL]
+    expect(comoSeLeen).toEqual(Array.from({ length: 24 }, (_, i) => i + 1))
+  })
 })

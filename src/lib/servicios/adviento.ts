@@ -105,18 +105,24 @@ export function estadoCalendario(ahora: Date = new Date()): EstadoCalendario {
 
 /**
  * El árbol: en qué orden se dibujan las esferas (filas de 1, 2, 3, 4, 5 y 6)
- * y los tres regalos del pie. El desorden es a propósito, para que parezca un
- * árbol y no una tabla; la regla de qué se puede abrir no mira esto para nada.
+ * y los tres regalos del pie.
+ *
+ * Van EN ORDEN, de la 1 a la 24, leyendo como se lee: de arriba abajo y de
+ * izquierda a derecha. Primero estaban salteadas, para que pareciera un árbol
+ * decorado y no una tabla, y la usuaria lo leyó como un error — tenía razón:
+ * un calendario de adviento con los números desordenados parece roto, y la
+ * clienta que busca "su" número se pierde. La regla de qué se puede abrir no
+ * mira esto para nada.
  */
 export const FILAS_DEL_ARBOL: readonly (readonly number[])[] = [
   [1],
-  [12, 5],
-  [17, 8, 3],
-  [14, 20, 10, 6],
-  [2, 19, 9, 15, 11],
-  [7, 21, 4, 16, 13, 18],
+  [2, 3],
+  [4, 5, 6],
+  [7, 8, 9, 10],
+  [11, 12, 13, 14, 15],
+  [16, 17, 18, 19, 20, 21],
 ]
-export const REGALOS_DEL_ARBOL: readonly number[] = [22, 24, 23]
+export const REGALOS_DEL_ARBOL: readonly number[] = [22, 23, 24]
 
 /**
  * Sortea una sorpresa entre las que todavía quedan. Todas las que están en el
