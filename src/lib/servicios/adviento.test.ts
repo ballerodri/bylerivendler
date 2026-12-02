@@ -87,6 +87,29 @@ describe("cupos — el kit de regalo son 4 kits de verdad", () => {
     for (let i = 0; i < 5000; i++) vistos.add(sortearPremio(Math.random, new Set([3])).id)
     expect(vistos.size).toBe(23)
   })
+  it("no le repite a la clienta un premio que ya tiene", () => {
+    const yaTiene = new Set([5, 9, 14, 20])
+    for (let i = 0; i < 3000; i++)
+      expect(yaTiene.has(sortearPremio(Math.random, new Set(), yaTiene).id)).toBe(false)
+  })
+  it("con el kit agotado y los otros 23 ya ganados, repite — pero NUNCA el kit", () => {
+    // El caso del día 24: ya no quedan promos nuevas para darle.
+    const agotados = new Set([3])
+    const yaTiene = new Set(PREMIOS.map((p) => p.id).filter((id) => id !== 3))
+    for (let i = 0; i < 3000; i++) {
+      const p = sortearPremio(Math.random, agotados, yaTiene)
+      expect(p.id).not.toBe(3) // un 5º kit no existe
+      expect(yaTiene.has(p.id)).toBe(true) // repite uno suyo, no la deja sin nada
+    }
+  })
+  it("el cupo pesa más que 'no repetir': no entrega un agotado aunque sea el único nuevo", () => {
+    const agotados = new Set([3])
+    const yaTiene = new Set(PREMIOS.map((p) => p.id).filter((id) => id !== 3))
+    const salieron = new Set<number>()
+    for (let i = 0; i < 3000; i++) salieron.add(sortearPremio(Math.random, agotados, yaTiene).id)
+    expect(salieron.has(3)).toBe(false)
+    expect(salieron.size).toBe(23)
+  })
   it("si se agotaran todos, igual entrega algo (nadie se queda sin premio)", () => {
     const todos = new Set(PREMIOS.map((p) => p.id))
     expect(sortearPremio(Math.random, todos)).toBeTruthy()

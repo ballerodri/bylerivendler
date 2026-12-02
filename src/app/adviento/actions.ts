@@ -263,7 +263,11 @@ export async function jugar(input: {
     // entregar de más algo que es un stock real.
     if (errCupo || (count ?? 0) >= cupo) agotados.add(id)
   }
-  const premio = sortearPremio(Math.random, agotados)
+  // Y sin repetirle lo que ya ganó otros días: un código repetido lo usa una
+  // sola vez igual, así que no le suma nada. Si ya los juntó todos, el sorteo
+  // repite (es inevitable: con el kit agotado hay 23 promos distintas y hasta
+  // 24 días para jugar), pero nunca entrega un agotado.
+  const premio = sortearPremio(Math.random, agotados, new Set(filas.map((f) => f.prize_id)))
 
   // El código podría chocar con uno ya dado (la base no deja repetirlo):
   // se reintenta con otro.

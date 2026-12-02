@@ -153,19 +153,33 @@ export const FILAS_DEL_ARBOL: readonly (readonly number[])[] = [
 export const REGALOS_DEL_ARBOL: readonly number[] = [22, 23, 24]
 
 /**
- * Sortea una sorpresa entre las que todavía quedan. Todas las que están en el
- * bolillero tienen la misma chance.
+ * Sortea una sorpresa. Todas las que están en el bolillero tienen la misma
+ * chance.
  *
- * `agotados` son los premios con cupo que ya se repartieron del todo. Si por
- * algún motivo se agotaran TODOS, se sortea entre los 24 igual: es preferible
- * repetir un premio antes que dejar a alguien sin nada.
+ * `agotados` son los premios con cupo que ya se repartieron del todo: el kit
+ * de regalo, que son 4 kits de verdad.
+ *
+ * `yaTiene` son los premios que esa clienta ya ganó otros días. Desde que abre
+ * una esfera por día puede juntar varias, y repetirle una no le sirve: el
+ * código vale una sola vez igual.
  */
 export function sortearPremio(
   azar: () => number = Math.random,
-  agotados: ReadonlySet<number> = new Set()
+  agotados: ReadonlySet<number> = new Set(),
+  yaTiene: ReadonlySet<number> = new Set()
 ): Premio {
-  const bolillero = PREMIOS.filter((p) => !agotados.has(p.id))
-  const lista = bolillero.length ? bolillero : PREMIOS
+  const disponibles = PREMIOS.filter((p) => !agotados.has(p.id))
+  const nuevos = disponibles.filter((p) => !yaTiene.has(p.id))
+  // Tres escalones, en este orden:
+  //
+  //  1. Lo que esa clienta todavía no tiene. Un código repetido no le sirve
+  //     —lo usa una vez— y encima parece que el juego falla.
+  //  2. Si ya los juntó todos, repite. Es inevitable: con el kit agotado
+  //     quedan 23 promos distintas, así que la que viene los 24 días no puede
+  //     recibir 24 cosas diferentes. Mejor repetir que dejarla sin nada.
+  //  3. Lo que nunca se cruza es un premio AGOTADO: los 4 kits son 4 kits.
+  //     Sólo se tocarían los 24 si se agotara todo, que hoy no puede pasar.
+  const lista = nuevos.length ? nuevos : disponibles.length ? disponibles : PREMIOS
   const i = Math.floor(azar() * lista.length)
   // Math.random() nunca devuelve 1, pero si alguien pasa su propio azar no se
   // va a caer por un borde.
