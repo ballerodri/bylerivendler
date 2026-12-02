@@ -8,6 +8,8 @@ import {
   CAMPANA,
   CASILLEROS,
   ARRANQUE_ISO,
+  inicioDelDiaAR,
+  diaAR,
   CUPOS,
   estadoCalendario,
   generarCodigo,
@@ -52,8 +54,18 @@ export type Sorpresa = {
 }
 
 export type Entrada =
-  | { ok: true; estado: "puede-jugar"; nombre: string; apellido: string; telefono: string }
-  | { ok: true; estado: "ya-jugo"; sorpresa: Sorpresa }
+  | {
+      ok: true
+      nombre: string
+      apellido: string
+      telefono: string
+      /** Las que ya abrió, de la más nueva a la más vieja. Puede estar vacío. */
+      sorpresas: Sorpresa[]
+      /** Los números que ya abrió, para tacharlos en el árbol. */
+      abiertas: number[]
+      /** Si ya abrió una hoy, hoy no abre otra: vuelve mañana. */
+      yaJugoHoy: boolean
+    }
   | { ok: false; error: string }
 
 export type Jugada = { ok: true; sorpresa: Sorpresa; yaLaTenia: boolean } | { ok: false; error: string }
@@ -95,6 +107,7 @@ type Fila = {
   door: number
   prize_id: number
   code: string
+  created_at: string
 }
 
 /**
@@ -124,23 +137,37 @@ function aSorpresa(f: Fila, nombre: string, apellido: string): Sorpresa {
   }
 }
 
-async function buscarPorTelefono(clave: string): Promise<Fila | null> {
+/**
+ * Todas las esferas que abrió ese celular, de la más nueva a la más vieja.
+ *
+ * Son como mucho 24, así que entran de una: no hace falta paginar.
+ */
+async function jugadasDe(clave: string): Promise<Fila[]> {
   const { data, error } = await db()
     .from("advent_picks")
-    .select("door, prize_id, code")
+    .select("door, prize_id, code, created_at")
     .eq("campaign", CAMPANA)
     .eq("phone_key", clave)
-    .maybeSingle<Fila>()
+    .order("created_at", { ascending: false })
+    .limit(CASILLEROS)
   if (error) {
     console.error("[adviento] buscar:", error.message)
     throw new Error("No pude consultar en este momento. Probá de nuevo en un rato.")
   }
-  return data
+  return data ?? []
+}
+
+/** ¿Alguna de esas jugadas es de hoy? Esa es la regla de una por día. */
+function jugoHoy(filas: Fila[], ahora: Date = new Date()): boolean {
+  const linea = new Date(inicioDelDiaAR(ahora)).getTime()
+  // Se compara como fecha, no como texto: la base devuelve "+00:00" y la línea
+  // termina en "Z", así que comparar las cadenas daría cualquier cosa.
+  return filas.some((f) => new Date(f.created_at).getTime() >= linea)
 }
 
 /**
- * Paso 1: los datos. Todavía no elige casillero ni se guarda nada. Si ese
- * celular ya jugó, se le muestra su sorpresa en vez de dejarla elegir otra vez.
+ * Paso 1: los datos. Todavía no elige casillero ni se guarda nada. Devuelve en
+ * qué anda ese celular: qué esferas ya abrió y si hoy ya jugó.
  */
 export async function entrar(input: { nombre: string; telefono: string }): Promise<Entrada> {
   // Fuera de diciembre se juega sólo en prueba: con el interruptor del panel
@@ -159,17 +186,24 @@ export async function entrar(input: { nombre: string; telefono: string }): Promi
   if (await demasiados("mirar"))
     return { ok: false, error: "Estamos recibiendo muchas consultas desde tu conexión. Probá en unos minutos." }
 
-  const ya = await buscarPorTelefono(tel.clave)
-  if (ya)
-    return { ok: true, estado: "ya-jugo", sorpresa: aSorpresa(ya, quien.nombre, quien.apellido) }
+  const filas = await jugadasDe(tel.clave)
 
-  if (estado === "solo-canje")
+  if (estado === "solo-canje" && filas.length === 0)
     return {
       ok: false,
-      error: "La elección cerró el 24 de diciembre. Si ya jugaste, poné el mismo celular para ver tu sorpresa.",
+      error: "La elección cerró el 24 de diciembre. Si jugaste, poné el mismo celular para ver tus sorpresas.",
     }
 
-  return { ok: true, estado: "puede-jugar", nombre: quien.nombre, apellido: quien.apellido, telefono: tel.lindo }
+  return {
+    ok: true,
+    nombre: quien.nombre,
+    apellido: quien.apellido,
+    telefono: tel.lindo,
+    sorpresas: filas.map((f) => aSorpresa(f, quien.nombre, quien.apellido)),
+    abiertas: filas.map((f) => f.door),
+    // Después del 24 ya no se elige: se trata como "hoy no abre ninguna".
+    yaJugoHoy: estado !== "abierto" || jugoHoy(filas),
+  }
 }
 
 /** Paso 2: eligió un casillero. Acá se sortea y se guarda, todo de una. */
@@ -192,16 +226,26 @@ export async function jugar(input: {
   if (!Number.isFinite(casillero) || casillero < 1 || casillero > CASILLEROS)
     return { ok: false, error: "Ese casillero no existe." }
 
-  // Cualquier esfera, cualquier día: la esfera no decide el premio, así que
-  // reservarlas sólo limitaría a 24 las clientas de todo diciembre. El único
-  // límite es una sorpresa por persona, y lo aplica la búsqueda por celular de
-  // acá abajo (más el índice único de la base, que es el que no se puede
-  // esquivar ni con dos pestañas a la vez).
+  // Cualquier esfera de las que le quedan, una por día. Las esferas no se
+  // reservan ENTRE personas (no deciden el premio, así que tacharlas sólo
+  // limitaría a 24 las clientas de todo diciembre), pero sí por persona: cada
+  // una abre cada esfera una sola vez. Los dos límites se chequean abajo, y el
+  // de la esfera lo garantiza además el índice único de la base — ése es el que
+  // no se esquiva ni con dos pestañas a la vez.
   if (await demasiados("guardar"))
     return { ok: false, error: "Estamos recibiendo muchas jugadas desde tu conexión. Probá en unos minutos." }
 
-  const ya = await buscarPorTelefono(tel.clave)
-  if (ya) return { ok: true, sorpresa: aSorpresa(ya, quien.nombre, quien.apellido), yaLaTenia: true }
+  const filas = await jugadasDe(tel.clave)
+
+  // Esa esfera ya la abrió: se le muestra la misma, sin sortear de nuevo. Pasa
+  // con el doble toque y con el "atrás" del teléfono, y no tiene que castigar.
+  const misma = filas.find((f) => f.door === casillero)
+  if (misma) return { ok: true, sorpresa: aSorpresa(misma, quien.nombre, quien.apellido), yaLaTenia: true }
+
+  // Una por día. Los días NO se acumulan: la que no entró ayer no abre dos hoy,
+  // ayer lo perdió. Es la regla de un calendario de adviento.
+  if (jugoHoy(filas))
+    return { ok: false, error: "Hoy ya abriste tu esfera. Volvé mañana y abrí otra." }
 
   // El sorteo: acá, en el servidor, una sola vez, y sin los premios que ya se
   // agotaron. Sólo cuentan las jugadas de diciembre: las pruebas del salón no
@@ -237,20 +281,27 @@ export async function jugar(input: {
         door: casillero,
         prize_id: premio.id,
         code: codigo,
+        // El día argentino, para que el candado de "una por día" lo tenga la
+        // base y no sólo el chequeo de más arriba.
+        ar_day: diaAR(),
       })
-      .select("door, prize_id, code")
+      .select("door, prize_id, code, created_at")
       .single<Fila>()
 
     if (!error && data)
       return { ok: true, sorpresa: aSorpresa(data, quien.nombre, quien.apellido), yaLaTenia: false }
 
-    // 23505 = algo único se repitió.
+    // 23505 = algo único se repitió. Puede ser la esfera, el día o el código, y
+    // cada uno se contesta distinto. Pasa cuando tocó dos veces en el mismo
+    // instante desde dos pestañas: ninguna de las dos alcanzó a ver la jugada
+    // de la otra, así que el candado de la base es el que decide.
     if (error?.code === "23505") {
-      // Si lo repetido fue el teléfono, es que jugó en el mismo instante desde
-      // otra pestaña: se le muestra la que quedó.
-      const dePaso = await buscarPorTelefono(tel.clave)
-      if (dePaso)
-        return { ok: true, sorpresa: aSorpresa(dePaso, quien.nombre, quien.apellido), yaLaTenia: true }
+      const ahora = await jugadasDe(tel.clave)
+      const esaEsfera = ahora.find((f) => f.door === casillero)
+      if (esaEsfera)
+        return { ok: true, sorpresa: aSorpresa(esaEsfera, quien.nombre, quien.apellido), yaLaTenia: true }
+      if (jugoHoy(ahora))
+        return { ok: false, error: "Hoy ya abriste tu esfera. Volvé mañana y abrí otra." }
       continue // fue el código: otro intento
     }
 

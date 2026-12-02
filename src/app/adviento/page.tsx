@@ -45,7 +45,7 @@ export default async function AdvientoPage() {
               ? "24 sorpresas para tu piel. Arranca el 1 de diciembre."
               : estado === "terminado"
                 ? "Terminó el 31 de diciembre. ¡Gracias por jugar!"
-                : "Detrás de cada esfera hay una sorpresa. Elegís la que quieras, pero una sola."}
+                : "Detrás de cada esfera hay una sorpresa. Abrís una por día: volvé mañana por otra."}
           </p>
         </header>
 
@@ -83,8 +83,8 @@ export default async function AdvientoPage() {
           {/* Las DOS fechas, porque son distintas y la que se olvida es la
               primera: el 26 no sirve de nada enterarse de que había que elegir
               antes del 24. */}
-          <span>Elegís tu esfera hasta el 24 de diciembre.</span>
-          <span>El premio lo canjeás hasta el 31. Una sorpresa por persona.</span>
+          <span>Una esfera por día, hasta el 24 de diciembre.</span>
+          <span>Los premios se canjean hasta el 31. El día que no entrás, se pierde.</span>
         </footer>
       </div>
     </div>

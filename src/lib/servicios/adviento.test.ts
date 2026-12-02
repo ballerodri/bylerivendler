@@ -13,6 +13,8 @@ import {
   mensajeParaLeri,
   linkParaLeri,
   premioPorId,
+  inicioDelDiaAR,
+  diaAR,
   FILAS_DEL_ARBOL,
   REGALOS_DEL_ARBOL,
 } from "./adviento"
@@ -192,6 +194,41 @@ describe("el mensaje para Leri", () => {
     const link = linkParaLeri(datos)
     expect(link).toContain("wa.me/5491133643359")
     expect(decodeURIComponent(link)).toContain("ADV-7K3M")
+  })
+})
+
+describe("inicioDelDiaAR — la línea de 'una por día'", () => {
+  it("es la medianoche argentina del día que se está viviendo acá", () => {
+    // 2 de diciembre, 15:00 UTC = 12:00 en Argentina.
+    expect(inicioDelDiaAR(new Date("2026-12-02T15:00:00Z"))).toBe("2026-12-02T03:00:00.000Z")
+  })
+  it("a las 23:00 de Argentina todavía es el mismo día", () => {
+    // 2026-12-03T02:00Z = 2 de diciembre, 23:00 en Argentina.
+    expect(inicioDelDiaAR(new Date("2026-12-03T02:00:00Z"))).toBe("2026-12-02T03:00:00.000Z")
+  })
+  it("cambia a la medianoche de acá, no a la de Londres", () => {
+    // Media hora después de la medianoche argentina ya es el día siguiente.
+    expect(inicioDelDiaAR(new Date("2026-12-03T03:30:00Z"))).toBe("2026-12-03T03:00:00.000Z")
+  })
+  it("una jugada de ayer queda ANTES de la línea de hoy (el día no se acumula)", () => {
+    const ahora = new Date("2026-12-02T15:00:00Z")
+    const ayer = new Date("2026-12-01T20:00:00Z") // 1 de diciembre, 17:00 en Argentina
+    expect(ayer.getTime()).toBeLessThan(new Date(inicioDelDiaAR(ahora)).getTime())
+  })
+  it("diaAR es la fecha argentina, la que se guarda con cada jugada", () => {
+    expect(diaAR(new Date("2026-12-02T15:00:00Z"))).toBe("2026-12-02")
+    // 2026-12-03T02:00Z = 2 de diciembre, 23:00 acá: sigue siendo el día 2.
+    expect(diaAR(new Date("2026-12-03T02:00:00Z"))).toBe("2026-12-02")
+    expect(diaAR(new Date("2026-12-03T03:30:00Z"))).toBe("2026-12-03")
+  })
+  it("el día guardado y la línea del día hablan del mismo día", () => {
+    const ahora = new Date("2026-12-03T02:00:00Z")
+    expect(inicioDelDiaAR(ahora)).toBe(diaAR(ahora) + "T03:00:00.000Z")
+  })
+  it("una jugada de hoy temprano queda DESPUÉS de la línea", () => {
+    const ahora = new Date("2026-12-02T23:00:00Z") // 2 de diciembre, 20:00 en Argentina
+    const hoyTemprano = new Date("2026-12-02T11:00:00Z") // 2 de diciembre, 08:00 en Argentina
+    expect(hoyTemprano.getTime()).toBeGreaterThanOrEqual(new Date(inicioDelDiaAR(ahora)).getTime())
   })
 })
 

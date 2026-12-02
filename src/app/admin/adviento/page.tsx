@@ -26,6 +26,10 @@ export const dynamic = "force-dynamic"
 
 /** El arranque real de la campaña: medianoche en Argentina (UTC-3). */
 const ARRANQUE = ARRANQUE_ISO
+const ARRANQUE_MS = new Date(ARRANQUE_ISO).getTime()
+
+/** ¿Esa jugada es anterior al 1 de diciembre? Entonces es una prueba del salón. */
+const antesDeDiciembre = (iso: string) => new Date(iso).getTime() < ARRANQUE_MS
 
 type Fila = {
   id: string
@@ -145,14 +149,22 @@ export default async function AdminAdvientoPage({
 
   const esNueva = (f: Fila) => !telefonosDeClientas.has(f.phone_key)
   // Una jugada anterior al 1 de diciembre es una prueba del salón: no cuenta.
-  const esPrueba = (f: Fila) => f.created_at < ARRANQUE
+  // Se compara como fecha y no como texto: la base devuelve "+00:00" donde la
+  // constante dice "Z", y ahí comparar cadenas se equivoca.
+  const esPrueba = (f: Fila) => antesDeDiciembre(f.created_at)
 
   // Los totales se cuentan sobre TODAS las jugadas, no sobre las que entraron
   // en la lista: con 300 jugadas arriba, contar lo visible diría un número
   // menor, y es justo EL número que Leri va a repetir. Son dos columnitas, y
   // se pagina porque el servidor corta las consultas largas sin avisar.
-  let jugaron = 0
-  let nuevas = 0
+  //
+  // Se cuentan PERSONAS, no filas. Desde que se abre una esfera por día, una
+  // clienta que viene diez días deja diez filas: contarlas diría "diez personas
+  // jugaron, diez son nuevas" de una sola clienta. Las sorpresas abiertas van
+  // aparte, que es el otro número que interesa (cuántas promos salieron).
+  const personas = new Set<string>()
+  const personasNuevas = new Set<string>()
+  let sorpresas = 0
   for (let desde = 0; desde < 20_000; ) {
     const { data: pagina, error: errTot } = await admin
       .from("advent_picks")
@@ -166,13 +178,16 @@ export default async function AdminAdvientoPage({
     }
     const filas = (pagina ?? []) as { phone_key: string; created_at: string }[]
     for (const f of filas) {
-      if (f.created_at < ARRANQUE) continue // prueba del salón
-      jugaron++
-      if (!telefonosDeClientas.has(f.phone_key)) nuevas++
+      if (antesDeDiciembre(f.created_at)) continue // prueba del salón
+      sorpresas++
+      personas.add(f.phone_key)
+      if (!telefonosDeClientas.has(f.phone_key)) personasNuevas.add(f.phone_key)
     }
     if (filas.length === 0) break
     desde += filas.length
   }
+  const jugaron = personas.size
+  const nuevas = personasNuevas.size
 
   return (
     <>
@@ -183,7 +198,9 @@ export default async function AdminAdvientoPage({
           ? "Todavía no jugó nadie."
           : `${jugaron} ${jugaron === 1 ? "persona jugó" : "personas jugaron"} · ${nuevas} ${
               nuevas === 1 ? "es nueva" : "son nuevas"
-            } · ${jugaron - nuevas} ya ${jugaron - nuevas === 1 ? "era clienta" : "eran clientas"}`}
+            } · ${jugaron - nuevas} ya ${
+              jugaron - nuevas === 1 ? "era clienta" : "eran clientas"
+            } · ${sorpresas} ${sorpresas === 1 ? "esfera abierta" : "esferas abiertas"}`}
       </p>
 
       {esAdmin && <PruebaSwitch prendido={enPrueba} enDiciembre={enDiciembre} />}

@@ -2,18 +2,20 @@ import { arPartsFromUtc } from "./pack-sessions"
 import { whatsappLink } from "../whatsapp"
 
 /**
- * El Calendario de Adviento: 24 casilleros cerrados, una sorpresa por persona.
+ * El Calendario de Adviento: 24 casilleros cerrados, una sorpresa por día.
  *
  * La regla que manda: el número que elige la persona es la PUERTA, no el
  * premio. La sorpresa se sortea, así que a dos personas que elijan el 7 les
  * puede tocar distinto — y por eso no sirve de nada que se cuenten entre ellas
  * qué les salió.
  *
- * De ahí que las esferas NO se gasten: como no deciden nada, tacharlas a
- * medida que se eligen sólo pondría un techo de 24 clientas en todo diciembre,
- * justo en la acción hecha para traer gente nueva. Cada una elige la que
- * quiera, cualquier día; el límite es una sorpresa por persona, y esa cuenta
- * la lleva el celular.
+ * De ahí que las esferas NO se gasten entre personas: como no deciden nada,
+ * tacharlas a medida que se eligen sólo pondría un techo de 24 clientas en todo
+ * diciembre, justo en la acción hecha para traer gente nueva.
+ *
+ * El límite es UNA POR DÍA: la clienta vuelve cada día y abre otra, y nunca dos
+ * veces la misma. La cuenta la lleva el celular. "Hoy" es el día argentino, no
+ * el del reloj del visitante.
  *
  * Todo lo que se puede probar vive acá: el sorteo, el código, la ventana de
  * fechas y el teléfono. El sorteo ocurre en el SERVIDOR (ver
@@ -31,6 +33,32 @@ export const ULTIMO_DIA_CANJE = "2026-12-31"
 
 /** Cuántos casilleros tiene el calendario. */
 export const CASILLEROS = 24
+
+/**
+ * El instante en que empezó el día de HOY en Argentina.
+ *
+ * Es la línea de "una por día": las jugadas de esa clienta desde acá en
+ * adelante son las de hoy. Y es lo que hace que los días NO se acumulen — si no
+ * entró ayer, ayer no dejó fila y hoy igual abre una sola; no hay manera de
+ * recuperar el día perdido, que es como funciona un calendario de adviento.
+ *
+ * El día es el argentino, no el del reloj del visitante: si no, bastaría con
+ * adelantarle la fecha al teléfono para abrir una esfera atrás de otra.
+ */
+export function inicioDelDiaAR(ahora: Date = new Date()): string {
+  return diaAR(ahora) + "T03:00:00.000Z"
+}
+
+/**
+ * Qué día es hoy en Argentina, "2026-12-02".
+ *
+ * Se guarda con cada jugada para que la base pueda garantizar la regla de una
+ * por día. No alcanza con chequearlo en el código: dos pestañas tocando a la
+ * vez pasan las dos, porque ninguna llegó a ver la jugada de la otra.
+ */
+export function diaAR(ahora: Date = new Date()): string {
+  return arPartsFromUtc(ahora).dateStr
+}
 
 /** El arranque de verdad: medianoche del 1 de diciembre en Argentina. */
 export const ARRANQUE_ISO = PRIMER_DIA + "T03:00:00.000Z"
@@ -158,7 +186,7 @@ export type TelefonoOk = { ok: true; clave: string; lindo: string }
 export type TelefonoMal = { ok: false; motivo: string }
 
 /**
- * El teléfono es la llave de "una sorpresa por persona", así que acá la cuenta
+ * El teléfono es la llave de "una sorpresa por día", así que acá la cuenta
  * se hace bien y se exige un celular argentino completo.
  *
  * No se usa `normalizeArPhone` (la de las reservas): es a propósito permisiva y
