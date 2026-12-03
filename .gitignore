@@ -49,3 +49,6 @@ arca-*.crt
 # Guía y ficha técnica: HTML intermedio (el PDF y el .md sí se versionan)
 docs/guia-admin.html
 docs/ficha-tecnica-consentimiento.html
+
+# Mockups del companion visual de brainstorming (descartables)
+.superpowers/
