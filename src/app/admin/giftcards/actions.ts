@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { createClient as createAdminClient } from "@supabase/supabase-js"
 import { createClient as createSsrClient } from "@/lib/supabase/server"
 import { getStaffProfile } from "@/lib/staff"
-import { generarCodigo, itemsBloqueados, validarGiftcard } from "@/lib/servicios/giftcards"
+import { cambioProhibido, generarCodigo, itemsBloqueados, validarGiftcard } from "@/lib/servicios/giftcards"
 
 /**
  * Las acciones del panel de Giftcards. Es el ÚNICO lugar de la app que escribe
@@ -30,6 +30,14 @@ export type GiftcardInput = {
 }
 
 const NO_AUTORIZADO = { ok: false, error: "No autorizado." } as const
+
+/**
+ * Cuando un guardado falla y tampoco se pudo deshacer del todo. No promete nada
+ * (ni que quedó lo nuevo ni que volvió lo viejo): manda a mirar la ficha, que es
+ * lo único que dice de verdad cómo quedó la giftcard.
+ */
+const MEDIAS_TINTAS =
+  "Hubo un error de guardado y la giftcard puede haber quedado mal. Abrí la ficha y revisala."
 
 function db() {
   return createAdminClient(
@@ -132,7 +140,18 @@ export async function crearGiftcard(
   )
   if (itemsErr) {
     console.error("[giftcards/admin] crear renglones:", itemsErr.message)
-    await admin.from("giftcards").delete().eq("id", giftcard.id) // no dejar la giftcard huérfana
+    // No dejar la giftcard huérfana: su link no mostraría nada. Si tampoco se
+    // pudo borrar, la giftcard QUEDÓ creada y vacía, así que el mensaje no puede
+    // decir que no se creó: ahí hay que ir a buscarla.
+    const { error: borrarErr } = await admin.from("giftcards").delete().eq("id", giftcard.id)
+    if (borrarErr) {
+      console.error("[giftcards/admin] crear borrar la huérfana:", borrarErr.message)
+      return {
+        ok: false,
+        error:
+          "No se pudo guardar los tratamientos. Antes de crear otra, buscala en la lista de giftcards: puede haber quedado creada y vacía.",
+      }
+    }
     return { ok: false, error: "No se pudo guardar los tratamientos. No se creó la giftcard." }
   }
 
@@ -170,20 +189,19 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
 
   // La base habla snake_case y el módulo camelCase: si no se mapea, redeemedAt
   // queda undefined, se lee "sin tachar" y el candado deja pasar todo.
-  const bloqueados = itemsBloqueados(
-    actuales.map((a) => ({ id: a.id as string, redeemedAt: (a.redeemed_at as string | null) ?? null }))
-  )
-  const mensajeBloqueo = "No se puede cambiar un tratamiento que ya se usó. Primero destachalo."
-  for (const bid of bloqueados) {
-    const viejo = actuales.find((a) => a.id === bid)!
-    const nuevo = input.items.find((it) => it.id === bid)
-    if (
-      !nuevo ||
-      nuevo.serviceName.trim() !== String(viejo.service_name).trim() ||
-      limpio(nuevo.detail) !== limpio(viejo.detail as string | null)
-    )
-      return { ok: false, error: mensajeBloqueo }
-  }
+  const paraElCandado = actuales.map((a) => ({
+    id: a.id as string,
+    serviceName: String(a.service_name),
+    detail: (a.detail as string | null) ?? null,
+    redeemedAt: (a.redeemed_at as string | null) ?? null,
+  }))
+
+  // La regla de qué se puede cambiar y qué no vive en el módulo puro, donde está
+  // probada: acá sólo se le pasan las filas de la base y lo que mandó la pantalla.
+  const prohibido = cambioProhibido(paraElCandado, input.items)
+  if (prohibido) return { ok: false, error: prohibido }
+
+  const bloqueados = itemsBloqueados(paraElCandado)
 
   // Los valores de la cabecera de antes, para devolverlos si algo falla más
   // abajo: la giftcard se guarda todo o nada, y el nombre es lo que la persona
@@ -212,9 +230,15 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
     console.error("[giftcards/admin] editar cabecera:", updErr.message)
     return { ok: false, error: "No se pudo guardar los cambios." }
   }
-  const restaurarCabecera = async () => {
+  // Devuelve si la pudo devolver: un "quedaron los anteriores" con el nombre ya
+  // cambiado es mentira justo en el campo que la persona lee en su tarjeta.
+  const restaurarCabecera = async (): Promise<boolean> => {
     const { error } = await admin.from("giftcards").update(previa).eq("id", id)
-    if (error) console.error("[giftcards/admin] restaurar cabecera:", error.message)
+    if (error) {
+      console.error("[giftcards/admin] restaurar cabecera:", error.message)
+      return false
+    }
+    return true
   }
 
   // Rehacer los renglones sin dejar la giftcard vacía ni un instante: primero
@@ -237,8 +261,13 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
     const { data: insertados, error: insErr } = await admin.from("giftcard_items").insert(nuevos).select("id")
     if (insErr || !insertados) {
       console.error("[giftcards/admin] editar renglones:", insErr?.message)
-      await restaurarCabecera()
-      return { ok: false, error: "No se pudo guardar los tratamientos. Quedaron los anteriores." }
+      const cabeceraOk = await restaurarCabecera()
+      return {
+        ok: false,
+        error: cabeceraOk
+          ? "No se pudo guardar los tratamientos. Quedaron los anteriores."
+          : MEDIAS_TINTAS,
+      }
     }
     idsNuevos = insertados.map((r: { id: string }) => r.id)
   }
@@ -270,20 +299,26 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
           sort_order: a.sort_order,
         }))
       let fallo = false
+      let reposicionFallo = false
       if (reponer.length > 0) {
         const { error } = await admin.from("giftcard_items").insert(reponer)
-        if (error) fallo = true
-      }
-      if (idsNuevos.length > 0) {
-        const { error } = await admin.from("giftcard_items").delete().in("id", idsNuevos)
-        if (error) fallo = true
-      }
-      await restaurarCabecera()
-      if (fallo)
-        return {
-          ok: false,
-          error: "Hubo un error de guardado y la lista de tratamientos puede haber quedado mal. Abrí la ficha y revisala.",
+        if (error) {
+          console.error("[giftcards/admin] editar reponer viejos:", error.message)
+          fallo = true
+          reposicionFallo = true
         }
+      }
+      // Si no se pudieron reponer los viejos, los nuevos son todo lo que queda:
+      // una giftcard duplicada se arregla mirando la ficha, una vacía no se arregla.
+      if (idsNuevos.length > 0 && !reposicionFallo) {
+        const { error } = await admin.from("giftcard_items").delete().in("id", idsNuevos)
+        if (error) {
+          console.error("[giftcards/admin] editar sacar nuevos:", error.message)
+          fallo = true
+        }
+      }
+      if (!(await restaurarCabecera())) fallo = true
+      if (fallo) return { ok: false, error: MEDIAS_TINTAS }
       if (!delErr)
         return { ok: false, error: "Alguien tachó un tratamiento mientras guardabas. Abrí la ficha de nuevo." }
       return { ok: false, error: "No se pudo reemplazar los tratamientos. Quedaron los anteriores." }
@@ -307,6 +342,11 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
   }
 
   revalidar(id)
+  // CONTRATO de estas acciones: `ok` y `error` pueden venir JUNTOS. `ok: true`
+  // dice que se guardó lo importante; `error`, que igual hay algo que contarle
+  // (acá: se guardó, pero quedó en otro orden). Quien llame a cualquiera de
+  // estas acciones tiene que mostrar `error` SIEMPRE que venga, sin mirar `ok`:
+  // si sólo lo muestra cuando `ok` es false, este aviso se pierde en silencio.
   if (ordenFallo) return { ok: true, error: "Se guardó, pero no se pudo reordenar la lista." }
   return { ok: true }
 }

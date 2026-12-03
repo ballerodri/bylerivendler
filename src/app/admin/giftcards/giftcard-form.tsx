@@ -44,20 +44,26 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
   const [fromName, setFromName] = useState(inicial?.input.fromName ?? "")
   const [notes, setNotes] = useState(inicial?.input.notes ?? "")
   const [renglones, setRenglones] = useState<Renglon[]>(() =>
-    (inicial?.input.items ?? []).map((it) => ({
-      key: nuevaKey(),
-      id: it.id,
-      serviceId: it.serviceId,
-      serviceName: it.serviceName,
-      detail: it.detail ?? "",
-    }))
+    inicial
+      ? inicial.input.items.map((it) => ({
+          key: nuevaKey(),
+          id: it.id,
+          serviceId: it.serviceId,
+          serviceName: it.serviceName,
+          detail: it.detail ?? "",
+        }))
+      : // Dando de alta, el primer renglón ya está puesto: toda giftcard lleva al
+        // menos un tratamiento, y arrancar en blanco obliga a un clic de más.
+        [{ key: nuevaKey(), id: null, serviceId: "", serviceName: "", detail: "" }]
   )
 
   // El precio se propone hasta que ella lo toca. Editando una existente ya
   // viene con lo que se cobró: nunca se pisa.
   const [precioTocado, setPrecioTocado] = useState(!!inicial)
+  // Sin redondear: si se cobró $15.500,50 y ella no toca el precio, un redondeo
+  // acá le reescribiría los centavos al guardar.
   const [precioManual, setPrecioManual] = useState(
-    inicial ? String(Math.round(inicial.input.priceCents / 100)) : ""
+    inicial ? String(inicial.input.priceCents / 100) : ""
   )
 
   const bloqueados = new Set(inicial?.bloqueados ?? [])
@@ -112,20 +118,32 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
     }
 
     startTransition(async () => {
-      if (inicial) {
-        const res = await editarGiftcard(inicial.id, input)
-        // `ok` dice si se guardó; `error`, si hay algo que contarle. Pueden venir
-        // juntos (se guardó, pero el orden no): el mensaje se muestra siempre.
-        if (res.error) setError(res.error)
-        if (res.ok && !res.error) {
-          router.push(`/admin/giftcards/${inicial.id}`)
-          router.refresh()
+      // Si se corta el wifi o el servidor tarda de más, la llamada no vuelve con
+      // `ok: false`: revienta. Sin este try no se ve NADA y el formulario queda
+      // en la nada. Al crear eso es caro: si el corte fue después de guardar,
+      // volver a apretar hace una SEGUNDA giftcard con otro código.
+      try {
+        if (inicial) {
+          const res = await editarGiftcard(inicial.id, input)
+          // `ok` dice si se guardó; `error`, si hay algo que contarle. Pueden venir
+          // juntos (se guardó, pero el orden no): el mensaje se muestra siempre.
+          if (res.error) setError(res.error)
+          if (res.ok && !res.error) {
+            router.push(`/admin/giftcards/${inicial.id}`)
+            router.refresh()
+          }
+        } else {
+          const res = await crearGiftcard(input)
+          if (res.error) setError(res.error)
+          if (res.ok && res.id && res.code) setCreada({ id: res.id, code: res.code })
+          else if (res.ok && !res.error) setError("Se guardó, pero no se pudo mostrar el link. Buscala en la lista de giftcards.")
         }
-      } else {
-        const res = await crearGiftcard(input)
-        if (res.error) setError(res.error)
-        if (res.ok && res.id && res.code) setCreada({ id: res.id, code: res.code })
-        else if (res.ok && !res.error) setError("Se guardó, pero no se pudo mostrar el link. Buscala en la lista de giftcards.")
+      } catch {
+        setError(
+          inicial
+            ? "No se pudo guardar. Probá de nuevo."
+            : "No se pudo confirmar si se guardó. Antes de crear otra, buscala en la lista de giftcards."
+        )
       }
     })
   }
@@ -158,6 +176,10 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
         </div>
         <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
           <CopiarLink url={link} />
+          {/* Para verla como la va a ver la clienta, antes de entregar la tarjeta. */}
+          <a href={link} target="_blank" rel="noopener noreferrer">
+            Ver cómo lo ve la clienta
+          </a>
           <Link href={`/admin/giftcards/${creada.id}`}>Ver la giftcard</Link>
           <button type="button" className="adm-btn adm-btn--ghost" onClick={() => window.location.assign("/admin/giftcards/nueva")}>
             Crear otra

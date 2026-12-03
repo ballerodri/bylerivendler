@@ -111,6 +111,7 @@ export default async function GiftcardFichaPage({ params }: { params: Promise<{ 
   }))
   const estado = estadoGiftcard(paraModulo, g.status)
   const anulada = g.status === "void"
+  const link = `https://bylerivendler.com/giftcard/${g.code}`
 
   return (
     <>
@@ -150,8 +151,13 @@ export default async function GiftcardFichaPage({ params }: { params: Promise<{ 
             <strong>Nota interna:</strong> {g.notes}
           </p>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-start" }}>
-          <CopiarLink url={`https://bylerivendler.com/giftcard/${g.code}`} />
+        <div style={{ display: "flex", justifyContent: "flex-start", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+          <CopiarLink url={link} />
+          {/* Para verla como la va a ver la clienta: después de editarla, el modo
+              de comprobar que el nombre y los tratamientos salen bien. */}
+          <a href={link} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13 }}>
+            Ver cómo lo ve la clienta
+          </a>
         </div>
       </div>
 

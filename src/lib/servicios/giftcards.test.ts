@@ -9,6 +9,7 @@ import {
   mensajeWhatsapp,
   validarGiftcard,
   itemsBloqueados,
+  cambioProhibido,
   ETIQUETA_ESTADO,
 } from "./giftcards"
 
@@ -118,6 +119,11 @@ describe("mensajeWhatsapp", () => {
       "para Masaje descontracturante, Limpieza facial profunda y Vela Slim · abdomen (código GC-K7M2X9)"
     )
   })
+  it("sin ningun tratamiento no dice 'para ' en el aire", () => {
+    const m = mensajeWhatsapp({ recipientName: "Delfi", items: [], code: "GC-K7M2X9" })
+    expect(m).toBe("¡Hola! Soy Delfi. Tengo una giftcard de By Leri Vendler (código GC-K7M2X9) y quería sacar un turno.")
+    expect(m).not.toContain("para  ")
+  })
   it("sin nombre arranca directo, sin el Soy", () => {
     expect(mensajeWhatsapp({ recipientName: null, items: [masaje], code: "GC-K7M2X9" })).toBe(
       "¡Hola! Tengo una giftcard de By Leri Vendler para Masaje descontracturante (código GC-K7M2X9) y quería sacar un turno."
@@ -162,6 +168,66 @@ describe("itemsBloqueados", () => {
   })
   it("sin ninguno tachado devuelve lista vacia", () => {
     expect(itemsBloqueados([{ id: "a", redeemedAt: null }])).toEqual([])
+  })
+})
+
+describe("cambioProhibido", () => {
+  // El candado de la edicion: lo que ya se tacho (se uso en el salon) tiene que
+  // seguir en la lista, con el mismo nombre y el mismo detalle.
+  const USADO = "2026-12-10T14:00:00Z"
+  const MOTIVO = "No se puede cambiar un tratamiento que ya se usó. Primero destachalo."
+  // "a" ya se uso; "b" todavia no.
+  const actuales = [
+    { id: "a", serviceName: "Vela Slim", detail: "abdomen", redeemedAt: USADO },
+    { id: "b", serviceName: "Masaje", detail: null, redeemedAt: null },
+  ]
+  const igualA = { id: "a", serviceName: "Vela Slim", detail: "abdomen" }
+
+  it("mandar todo igual es legal", () => {
+    expect(cambioProhibido(actuales, [igualA, { id: "b", serviceName: "Masaje", detail: null }])).toBeNull()
+  })
+
+  it("el renglon sin tachar se puede cambiar, quitar o reemplazar", () => {
+    expect(cambioProhibido(actuales, [igualA, { id: null, serviceName: "Limpieza de cutis", detail: null }])).toBeNull()
+    expect(cambioProhibido(actuales, [igualA])).toBeNull()
+  })
+
+  it("sin ningun renglon tachado, cualquier cambio es legal", () => {
+    const sinTachar = [{ id: "a", serviceName: "Vela Slim", detail: "abdomen", redeemedAt: null }]
+    expect(cambioProhibido(sinTachar, [])).toBeNull()
+  })
+
+  it("si el renglon ya usado no viene, no se guarda", () => {
+    expect(cambioProhibido(actuales, [{ id: "b", serviceName: "Masaje", detail: null }])).toBe(MOTIVO)
+    expect(cambioProhibido(actuales, [])).toBe(MOTIVO)
+  })
+
+  it("si el renglon ya usado viene renombrado, no se guarda", () => {
+    expect(cambioProhibido(actuales, [{ id: "a", serviceName: "Otra cosa", detail: "abdomen" }])).toBe(MOTIVO)
+  })
+
+  it("si al renglon ya usado le cambiaron el detalle, no se guarda", () => {
+    expect(cambioProhibido(actuales, [{ id: "a", serviceName: "Vela Slim", detail: "piernas" }])).toBe(MOTIVO)
+    expect(cambioProhibido(actuales, [{ id: "a", serviceName: "Vela Slim", detail: null }])).toBe(MOTIVO)
+  })
+
+  it("una diferencia de SOLO espacios si pasa: no es un cambio", () => {
+    expect(cambioProhibido(actuales, [{ id: "a", serviceName: "  Vela Slim ", detail: " abdomen  " }])).toBeNull()
+    // Y el detalle vacio es lo mismo que sin detalle, como se guarda.
+    const sinDetalle = [{ id: "a", serviceName: "Masaje", detail: null, redeemedAt: USADO }]
+    expect(cambioProhibido(sinDetalle, [{ id: "a", serviceName: "Masaje", detail: "" }])).toBeNull()
+    expect(cambioProhibido(sinDetalle, [{ id: "a", serviceName: "Masaje", detail: "   " }])).toBeNull()
+  })
+
+  it("el renglon ya usado mandado dos veces: manda la primera copia", () => {
+    // Repetido identico: legal, y no duplica nada (a un tachado solo se le
+    // reacomoda el lugar en la lista; su nombre y su detalle no se reescriben).
+    expect(cambioProhibido(actuales, [igualA, igualA])).toBeNull()
+    // Con la segunda copia cambiada tambien pasa, y es inofensivo por lo mismo:
+    // ese texto no llega nunca a la base.
+    expect(cambioProhibido(actuales, [igualA, { id: "a", serviceName: "Otra cosa", detail: null }])).toBeNull()
+    // Pero si la primera es la cambiada, no se guarda.
+    expect(cambioProhibido(actuales, [{ id: "a", serviceName: "Otra cosa", detail: null }, igualA])).toBe(MOTIVO)
   })
 })
 

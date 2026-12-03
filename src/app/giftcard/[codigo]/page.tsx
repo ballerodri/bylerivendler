@@ -34,9 +34,10 @@ export default async function GiftcardPage({
 }) {
   const { codigo } = await params
   // Sin normalizar, "gc-k7m2x9" y "GC-K7M2X9" serían dos giftcards: la base
-  // no unifica mayúsculas y la segunda parecería no existir. El segmento llega
-  // puede venir con %20 sin decodificar (depende de la ruta), así que se
-  // decodifica acá; el try es por un "%" suelto, que no tiene que dar error.
+  // no unifica mayúsculas y la segunda parecería no existir. El segmento puede
+  // llegar sin decodificar, con un %20 en vez de un espacio (depende de la
+  // ruta), así que se decodifica acá; el try es por un "%" suelto, que no tiene
+  // que dar error.
   let crudo = codigo
   try {
     crudo = decodeURIComponent(codigo)
@@ -45,6 +46,10 @@ export default async function GiftcardPage({
 
   const tarjeta = await buscar(code)
   if (!tarjeta) return <NoEncontrada />
+  // Una giftcard sin ningún tratamiento quedó a medio crear: mostrarle el nombre
+  // y una lista vacía es peor que decirle que no la encontramos, que además la
+  // manda a escribirnos. Se trata igual que una que no existe o está anulada.
+  if (tarjeta.items.length === 0) return <NoEncontrada />
 
   const nombre = nombreParaLaTarjeta(tarjeta.recipientName)
   const textos = tarjeta.items.map(textoTratamiento)

@@ -131,6 +131,7 @@ export default async function AdminGiftcardsPage({
                 redeemedAt: i.redeemed_at ?? null,
               }))
             const estado = estadoGiftcard(items, g.status)
+            const link = `https://bylerivendler.com/giftcard/${g.code}`
             return (
               <div
                 key={g.id}
@@ -166,7 +167,13 @@ export default async function AdminGiftcardsPage({
                     {fmtPrice(g.price_cents / 100)} · {fechaCorta(g.created_at)} · {g.code}
                   </div>
                 </Link>
-                <CopiarLink url={`https://bylerivendler.com/giftcard/${g.code}`} />
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+                  <CopiarLink url={link} />
+                  {/* Para verla como la va a ver la clienta, antes de entregar la tarjeta. */}
+                  <a href={link} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>
+                    Ver cómo lo ve la clienta
+                  </a>
+                </div>
               </div>
             )
           })}

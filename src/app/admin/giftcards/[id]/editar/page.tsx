@@ -47,7 +47,7 @@ export default async function EditarGiftcardPage({ params }: { params: Promise<{
     { auth: { persistSession: false, autoRefreshToken: false } }
   )
 
-  const [{ data, error }, { data: svcData }] = await Promise.all([
+  const [{ data, error }, { data: svcData, error: svcError }] = await Promise.all([
     admin
       .from("giftcards")
       .select(
@@ -65,6 +65,11 @@ export default async function EditarGiftcardPage({ params }: { params: Promise<{
   if (error) console.error("[giftcards/admin] editar:", error.message)
   if (error || !data) notFound()
   const g = data as unknown as Fila
+
+  // Si el catálogo no se pudo leer, el selector sale vacío. Eso se avisa: en el
+  // mostrador se sale del paso con "+ Agregar texto libre" y los tratamientos
+  // quedarían escritos a mano sin que nadie sepa que algo se rompió.
+  if (svcError) console.error("[giftcards/admin] editar, servicios:", svcError.message)
 
   const servicios: ServicioOpcion[] = ((svcData ?? []) as unknown as DbService[]).map((s) => ({
     id: s.id,
@@ -91,6 +96,13 @@ export default async function EditarGiftcardPage({ params }: { params: Promise<{
         <strong>El link de la tarjeta no cambia.</strong> Aunque cambies el nombre o los tratamientos, la tarjeta que ya
         se entregó sigue funcionando con el mismo link.
       </div>
+      {svcError && (
+        <div className="adm-alert" role="alert">
+          <strong>No se pudo cargar la lista de tratamientos.</strong> Recargá la página. Si la
+          cargás igual con «+ Agregar texto libre», los tratamientos quedan escritos a mano y no
+          quedan atados a los del salón.
+        </div>
+      )}
       <GiftcardForm
         servicios={servicios}
         inicial={{

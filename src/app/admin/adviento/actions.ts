@@ -14,6 +14,11 @@ import { guardarFlag, ADVIENTO_PRUEBA } from "@/lib/app-settings"
  * borrar una jugada no puede quedar al alcance de cualquiera.
  */
 
+/**
+ * `db()` y `quienLlama()` (abajo) son los mismos que los de
+ * src/app/admin/giftcards/actions.ts, copiados a propósito: un cambio en una de
+ * las dos copias va en las dos.
+ */
 function db() {
   return createAdminClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

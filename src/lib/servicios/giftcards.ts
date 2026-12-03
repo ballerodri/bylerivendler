@@ -125,7 +125,10 @@ export function mensajeWhatsapp(args: {
   const nombre = args.recipientName?.trim()
   const quien = nombre ? `¡Hola! Soy ${nombre}.` : "¡Hola!"
   const tratamientos = unirConY(args.items.map(textoTratamiento))
-  return `${quien} Tengo una giftcard de By Leri Vendler para ${tratamientos} (código ${args.code}) y quería sacar un turno.`
+  // Una giftcard sin renglones es un error de carga, pero el mensaje tiene que
+  // ser una oración igual: sin esto decía "para  (código …)".
+  const para = tratamientos ? ` para ${tratamientos}` : ""
+  return `${quien} Tengo una giftcard de By Leri Vendler${para} (código ${args.code}) y quería sacar un turno.`
 }
 
 /**
@@ -153,4 +156,53 @@ export function validarGiftcard(args: {
  */
 export function itemsBloqueados(items: { id: string; redeemedAt: string | null }[]): string[] {
   return items.filter((i) => i.redeemedAt != null).map((i) => i.id)
+}
+
+/** El detalle recortado, y el vacío pasa a null: así se guarda y así se compara. */
+function detalleLimpio(detalle: string | null | undefined): string | null {
+  return detalle?.trim() || null
+}
+
+/**
+ * El motivo por el que una edición no se puede guardar, para mostrarlo tal cual.
+ * Es el texto que lee Leri, no un código de error.
+ */
+const MOTIVO_YA_USADO = "No se puede cambiar un tratamiento que ya se usó. Primero destachalo."
+
+/**
+ * ¿La edición toca algo que ya se usó?
+ * null = la edición es legal; si no, el motivo. Lo que ya se usó no se toca.
+ *
+ * Es LA razón por la que editar una giftcard no es un UPDATE pelado: un
+ * tratamiento tachado es el registro de algo que pasó de verdad en el salón, así
+ * que tiene que seguir en la lista, con el mismo nombre y el mismo detalle. Para
+ * moverlo o cambiarlo hay que destacharlo primero.
+ *
+ * `actuales` son las filas de la BASE y `enviados` lo que mandó la pantalla. El
+ * orden importa: quién está tachado se decide SIEMPRE por `actuales`, porque si
+ * se mirara `enviados` bastaría con mandar el renglón sin su `redeemedAt` para
+ * borrar un tratamiento ya hecho.
+ *
+ * Los espacios de más no son un cambio: se compara recortado a los dos lados (el
+ * formulario devuelve el texto tal cual se tipeó, y el detalle vacío se guarda
+ * como null).
+ */
+export function cambioProhibido(
+  actuales: { id: string; serviceName: string; detail: string | null; redeemedAt: string | null }[],
+  enviados: { id: string | null; serviceName: string; detail: string | null }[]
+): string | null {
+  for (const id of itemsBloqueados(actuales)) {
+    const viejo = actuales.find((a) => a.id === id)!
+    // El primero con ese id: si viene repetido, manda la primera copia. Las
+    // demás no hacen nada, porque a un renglón tachado sólo se le reacomoda el
+    // lugar en la lista; su nombre y su detalle no se reescriben nunca.
+    const nuevo = enviados.find((e) => e.id === id)
+    if (
+      !nuevo ||
+      nuevo.serviceName.trim() !== viejo.serviceName.trim() ||
+      detalleLimpio(nuevo.detail) !== detalleLimpio(viejo.detail)
+    )
+      return MOTIVO_YA_USADO
+  }
+  return null
 }
