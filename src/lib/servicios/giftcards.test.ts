@@ -175,3 +175,18 @@ describe("ETIQUETA_ESTADO", () => {
     })
   })
 })
+
+describe("redeemedAt ausente (undefined)", () => {
+  // Una fila mal mapeada (redeemed_at sin pasar a camelCase) llega sin el campo:
+  // tiene que leerse como "sin tachar", igual que null.
+  const sinCampo = {} as { redeemedAt: string | null }
+
+  it("estadoGiftcard lo trata como sin tachar", () => {
+    expect(estadoGiftcard([sinCampo, sinCampo], "active")).toBe("sin-usar")
+    expect(estadoGiftcard([sinCampo, { redeemedAt: "2026-12-10T14:00:00Z" }], "active")).toBe("a-medias")
+  })
+  it("itemsBloqueados no bloquea un renglon sin el campo", () => {
+    const items = [{ id: "a" } as { id: string; redeemedAt: string | null }]
+    expect(itemsBloqueados(items)).toEqual([])
+  })
+})

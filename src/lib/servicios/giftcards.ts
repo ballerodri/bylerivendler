@@ -17,9 +17,12 @@
  * validación. Las pantallas y las acciones no repiten ninguna de estas reglas.
  *
  * Este módulo habla camelCase (`redeemedAt`, `serviceName`). La base devuelve
- * snake_case; mapearlo es cosa de quien llama. Si acá se aceptaran las dos
- * formas, un campo mal mapeado quedaría `undefined` y el renglón se vería como
- * "sin tachar" en silencio.
+ * snake_case; mapearlo es cosa de quien llama. Si le llegan filas crudas con
+ * `redeemed_at`, el campo `redeemedAt` queda `undefined` y se lee como "sin
+ * tachar" (se compara con `!= null`, que cubre null y undefined): la tarjeta
+ * saldría "Sin usar" y `itemsBloqueados` no trabaría ningún renglón, aunque ya
+ * estén tachados en la base. Por eso mapear bien no es opcional: el error no
+ * avisa, sólo muestra de más.
  */
 
 export type EstadoGiftcard = "sin-usar" | "a-medias" | "usada" | "anulada"
@@ -70,7 +73,7 @@ export function estadoGiftcard(
   status: "active" | "void"
 ): EstadoGiftcard {
   if (status === "void") return "anulada"
-  const tachados = items.filter((i) => i.redeemedAt !== null).length
+  const tachados = items.filter((i) => i.redeemedAt != null).length
   if (tachados === 0) return "sin-usar"
   if (tachados === items.length) return "usada"
   return "a-medias"
@@ -149,5 +152,5 @@ export function validarGiftcard(args: {
  * tarjeta: borrarlos o cambiarlos reescribiría un tratamiento que ya se hizo.
  */
 export function itemsBloqueados(items: { id: string; redeemedAt: string | null }[]): string[] {
-  return items.filter((i) => i.redeemedAt !== null).map((i) => i.id)
+  return items.filter((i) => i.redeemedAt != null).map((i) => i.id)
 }
