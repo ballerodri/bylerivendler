@@ -29,6 +29,7 @@ type Fila = {
   recipient_name: string | null
   from_name: string | null
   price_cents: number
+  discount_pct: number | null
   notes: string | null
   dedication: string | null
   items: ItemRow[] | null
@@ -52,7 +53,7 @@ export default async function EditarGiftcardPage({ params }: { params: Promise<{
     admin
       .from("giftcards")
       .select(
-        "id, recipient_name, from_name, price_cents, notes, dedication, items:giftcard_items(id, service_id, service_name, detail, sort_order, redeemed_at)"
+        "id, recipient_name, from_name, price_cents, discount_pct, notes, dedication, items:giftcard_items(id, service_id, service_name, detail, sort_order, redeemed_at)"
       )
       .eq("id", id)
       .maybeSingle(),
@@ -112,6 +113,7 @@ export default async function EditarGiftcardPage({ params }: { params: Promise<{
             recipientName: g.recipient_name,
             fromName: g.from_name,
             priceCents: g.price_cents,
+            discountPct: g.discount_pct,
             notes: g.notes,
             dedication: g.dedication,
             items: renglones.map((r) => ({

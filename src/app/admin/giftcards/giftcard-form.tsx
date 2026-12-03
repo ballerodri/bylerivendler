@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { crearGiftcard, editarGiftcard, type GiftcardInput } from "./actions"
 import { fmtPrice } from "../../reserva/data"
-import { precioSugerido } from "@/lib/servicios/giftcards"
+import { precioSugerido, precioConDescuento } from "@/lib/servicios/giftcards"
 import CopiarLink from "./copiar-link"
 
 export type ServicioOpcion = { id: string; name: string; priceCents: number; categoria: string }
@@ -67,6 +67,12 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
     inicial ? String(inicial.input.priceCents / 100) : ""
   )
 
+  // Dos maneras de llenar el precio. Una giftcard guardada con porcentaje se
+  // abre en "% de descuento", una guardada con monto en "Un monto".
+  const [modo, setModo] = useState<"monto" | "pct">(inicial?.input.discountPct != null ? "pct" : "monto")
+  const [pctTexto, setPctTexto] = useState(inicial?.input.discountPct != null ? String(inicial.input.discountPct) : "")
+  const [pctTocado, setPctTocado] = useState(false)
+
   const bloqueados = new Set(inicial?.bloqueados ?? [])
   const esBloqueado = (r: Renglon) => r.id != null && bloqueados.has(r.id)
 
@@ -76,7 +82,19 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
     )
   )
   const precioTexto = precioTocado ? precioManual : sugeridoCents > 0 ? String(Math.round(sugeridoCents / 100)) : ""
-  const priceCents = Math.round((parseFloat(precioTexto) || 0) * 100)
+
+  // Sin precios de lista (todo texto libre) un porcentaje no tiene sobre qué
+  // calcular: ahí sólo queda el monto. Excepción: una giftcard ya guardada con
+  // porcentaje, que se muestra tal cual se cobró.
+  const congelado = !!inicial && inicial.input.discountPct != null && !pctTocado
+  const usaPct = modo === "pct" && (sugeridoCents > 0 || congelado)
+  const sinLista = modo === "pct" && !usaPct
+  const pctNum = pctTexto.trim() === "" ? NaN : Number(pctTexto)
+  const pctValido = Number.isInteger(pctNum) && pctNum >= 0 && pctNum <= 100
+  // Editando, mientras no toque el porcentaje el precio sigue siendo el que se
+  // cobró: agregar o sacar un tratamiento NO lo recalcula (ya está pagado).
+  const pctCents = congelado ? inicial!.input.priceCents : pctValido ? precioConDescuento(sugeridoCents, pctNum) : 0
+  const priceCents = usaPct ? pctCents : Math.round((parseFloat(precioTexto) || 0) * 100)
 
   const porCategoria = new Map<string, ServicioOpcion[]>()
   for (const s of servicios) {
@@ -111,11 +129,14 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
     if (usados.some((r) => r.serviceId === "")) { setError("Hay un tratamiento sin elegir."); return }
     if (usados.some((r) => !r.serviceName.trim())) { setError("Hay un renglón de texto libre vacío."); return }
 
+    if (usaPct && !congelado && !pctValido) { setError("Escribí el descuento como un número entero de 0 a 100."); return }
+
     setError(null)
     const input: GiftcardInput = {
       recipientName: recipientName.trim() || null,
       fromName: fromName.trim() || null,
       priceCents,
+      discountPct: usaPct ? (congelado ? inicial!.input.discountPct : pctNum) : null,
       notes: notes.trim() || null,
       dedication: dedication.trim() || null,
       items: usados.map((r) => ({
@@ -288,26 +309,86 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
 
       <div>
         <label className="adm-label">Precio cobrado</label>
-        <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-          <span style={{ position: "absolute", left: 12, fontFamily: "var(--serif)", fontSize: 16, color: "var(--ink-soft)" }}>$</span>
-          <input
-            className="adm-input"
-            type="number"
-            min="0"
-            step="0.01"
-            value={precioTexto}
-            onChange={(e) => { setPrecioTocado(true); setPrecioManual(e.target.value) }}
-            style={{ paddingLeft: 28, width: 160 }}
-            placeholder="0"
-          />
+        <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={modo === "monto" ? "adm-btn adm-btn--primary" : "adm-btn"}
+            aria-pressed={modo === "monto"}
+            onClick={() => setModo("monto")}
+          >
+            Un monto
+          </button>
+          <button
+            type="button"
+            className={modo === "pct" ? "adm-btn adm-btn--primary" : "adm-btn"}
+            aria-pressed={modo === "pct"}
+            onClick={() => setModo("pct")}
+          >
+            % de descuento
+          </button>
         </div>
-        <p style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 6 }}>
-          {precioTocado
-            ? "Lo que pagó la persona."
-            : sugeridoCents > 0
-              ? `Sugerido: ${fmtPrice(sugeridoCents / 100)}, la suma de los precios de lista. Cambialo por lo que pagó.`
-              : "Escribí lo que pagó la persona."}
-        </p>
+
+        {usaPct ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <input
+                className="adm-input"
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                inputMode="numeric"
+                value={pctTexto}
+                onChange={(e) => { setPctTocado(true); setPctTexto(e.target.value) }}
+                style={{ width: 100 }}
+                placeholder="30"
+                aria-label="Porcentaje de descuento"
+              />
+              <span>% de descuento</span>
+            </div>
+            {congelado ? (
+              <p style={{ fontSize: 13, margin: 0 }}>
+                Se cobró <strong>{fmtPrice(priceCents / 100)}</strong> con {inicial!.input.discountPct}% de descuento.
+                {" "}Ese precio no cambia aunque agregues o saques tratamientos. Si cambiás el porcentaje, se vuelve a calcular.
+              </p>
+            ) : pctValido ? (
+              <div style={{ fontSize: 14, lineHeight: 1.6 }}>
+                <div>Total de lista: {fmtPrice(sugeridoCents / 100)}</div>
+                <div>Descuento de {pctNum}%: −{fmtPrice((sugeridoCents - priceCents) / 100)}</div>
+                <div><strong>Queda: {fmtPrice(priceCents / 100)}</strong></div>
+              </div>
+            ) : (
+              <p style={{ fontSize: 12, color: "var(--ink-mute)", margin: 0 }}>
+                Escribí cuántos puntos de descuento y te muestro cuánto queda. El total de lista es {fmtPrice(sugeridoCents / 100)}.
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
+            <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+              <span style={{ position: "absolute", left: 12, fontFamily: "var(--serif)", fontSize: 16, color: "var(--ink-soft)" }}>$</span>
+              <input
+                className="adm-input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={precioTexto}
+                onChange={(e) => { setPrecioTocado(true); setPrecioManual(e.target.value) }}
+                style={{ paddingLeft: 28, width: 160 }}
+                placeholder="0"
+              />
+            </div>
+            <p style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 6 }}>
+              {sinLista
+                ? "Para dar un porcentaje hace falta que los tratamientos tengan precio. Con texto libre no se puede calcular, escribí el monto."
+                : precioTocado
+                  ? "Lo que pagó la persona."
+                  : sugeridoCents > 0
+                    ? `Sugerido: ${fmtPrice(sugeridoCents / 100)}, la suma de los precios de lista. Cambialo por lo que pagó.`
+                    : "Escribí lo que pagó la persona."}
+            </p>
+          </>
+        )}
       </div>
 
       <div>

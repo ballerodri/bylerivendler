@@ -103,6 +103,61 @@ export function precioSugerido(preciosCents: (number | null)[]): number {
   return preciosCents.reduce<number>((suma, p) => suma + (p ?? 0), 0)
 }
 
+/**
+ * Lo que queda después de aplicar un descuento, en centavos ENTEROS (la columna
+ * `price_cents` es un int). La mitad exacta sube: 0,5 centavo pasa a 1. Todo
+ * es aritmética de enteros, sin decimales intermedios que redondeen distinto.
+ * Un porcentaje fuera de 0 a 100 se acota: nunca devuelve más que la lista ni
+ * menos que 0.
+ */
+export function precioConDescuento(listaCents: number, descuentoPct: number): number {
+  const pct = Math.min(100, Math.max(0, descuentoPct))
+  const lista = Math.max(0, Math.round(listaCents))
+  return Math.floor((lista * (100 - pct) + 50) / 100)
+}
+
+/** Centavos como se dicen: "$70.000", y con coma sólo si hay centavos: "$15.500,50". */
+function dinero(cents: number): string {
+  const pesos = Math.floor(cents / 100)
+  const resto = cents % 100
+  const miles = String(pesos).replace(/\B(?=(\d{3})+(?!\d))/g, ".")
+  return "$" + miles + (resto ? "," + String(resto).padStart(2, "0") : "")
+}
+
+/**
+ * Cómo se cargó el precio, para la ficha. Con porcentaje: "30% off sobre
+ * $100.000 → $70.000"; si no hay una lista confiable se omite el "sobre", en
+ * vez de inventarla. Sin porcentaje: sólo el monto.
+ */
+export function textoPrecio(args: {
+  priceCents: number
+  discountPct: number | null
+  listaCents: number | null
+}): string {
+  const final = dinero(args.priceCents)
+  if (args.discountPct == null) return final
+  const sobre = args.listaCents != null ? ` sobre ${dinero(args.listaCents)}` : ""
+  return `${args.discountPct}% off${sobre} → ${final}`
+}
+
+/**
+ * La lista que se le puede mostrar a la ficha, o null. La lista se calcula con
+ * los precios de HOY del catálogo, y esos pueden haber cambiado, o un servicio
+ * haberse borrado, desde que se cobró. Sólo se confía en ella si el porcentaje
+ * aplicado a esa lista reproduce exactamente lo cobrado. Con 0% y 100% cualquier
+ * lista "cuadra", así que ahí no prueba nada y no se muestra.
+ */
+export function listaQueCuadra(args: {
+  priceCents: number
+  discountPct: number | null
+  listaCents: number | null
+}): number | null {
+  const { priceCents, discountPct, listaCents } = args
+  if (discountPct == null || discountPct <= 0 || discountPct >= 100) return null
+  if (listaCents == null || listaCents <= 0) return null
+  return precioConDescuento(listaCents, discountPct) === priceCents ? listaCents : null
+}
+
 /** "a", "a y b", "a, b y c". */
 function unirConY(partes: string[]): string {
   if (partes.length <= 1) return partes.join("")
@@ -141,12 +196,17 @@ export function validarGiftcard(args: {
   recipientName: string | null
   items: { serviceId: string | null; serviceName: string }[]
   priceCents: number
+  /** Opcional: null/ausente = monto a secas. Si viene, entero de 0 a 100. */
+  discountPct?: number | null
 }): { ok: true } | { ok: false; error: string } {
   if (args.items.length === 0) return { ok: false, error: "Agregá al menos un tratamiento." }
   if (args.items.some((i) => !i.serviceName.trim()))
     return { ok: false, error: "Hay un tratamiento sin nombre." }
   if (!Number.isInteger(args.priceCents) || args.priceCents < 0)
     return { ok: false, error: "El precio no es válido." }
+  const d = args.discountPct
+  if (d != null && (!Number.isInteger(d) || d < 0 || d > 100))
+    return { ok: false, error: "El descuento tiene que ser un número entero de 0 a 100." }
   return { ok: true }
 }
 

@@ -3,12 +3,14 @@ import { notFound } from "next/navigation"
 import { createClient as createAdminClient } from "@supabase/supabase-js"
 import { createClient as createSsrClient } from "@/lib/supabase/server"
 import { getStaffProfile, requireAdmin } from "@/lib/staff"
-import { fmtPrice } from "../../../reserva/data"
 import {
   estadoGiftcard,
   ETIQUETA_ESTADO,
   textoTratamiento,
   nombreParaLaTarjeta,
+  precioSugerido,
+  textoPrecio,
+  listaQueCuadra,
 } from "@/lib/servicios/giftcards"
 import CopiarLink from "../copiar-link"
 import { BotonUsado, AnularReactivar } from "./acciones"
@@ -17,6 +19,7 @@ export const dynamic = "force-dynamic"
 
 type ItemRow = {
   id: string
+  service_id: string | null
   service_name: string
   detail: string | null
   sort_order: number
@@ -30,6 +33,7 @@ type Fila = {
   recipient_name: string | null
   from_name: string | null
   price_cents: number
+  discount_pct: number | null
   notes: string | null
   dedication: string | null
   status: "active" | "void"
@@ -81,7 +85,7 @@ export default async function GiftcardFichaPage({ params }: { params: Promise<{ 
   const { data, error } = await admin
     .from("giftcards")
     .select(
-      "id, code, recipient_name, from_name, price_cents, notes, dedication, status, created_at, items:giftcard_items(id, service_name, detail, sort_order, redeemed_at, redeemed_by)"
+      "id, code, recipient_name, from_name, price_cents, discount_pct, notes, dedication, status, created_at, items:giftcard_items(id, service_id, service_name, detail, sort_order, redeemed_at, redeemed_by)"
     )
     .eq("id", id)
     .maybeSingle()
@@ -103,6 +107,28 @@ export default async function GiftcardFichaPage({ params }: { params: Promise<{ 
     const { data: staff } = await admin.from("staff").select("id, full_name").in("id", quienIds)
     for (const s of staff ?? []) nombres.set(s.id as string, s.full_name as string)
   }
+
+  // Cómo se cargó el precio. La lista se arma con los precios de HOY del
+  // catálogo (los renglones sólo guardan el nombre, no el precio) y un servicio
+  // borrado deja service_id en null: `listaQueCuadra` sólo la deja pasar si el
+  // porcentaje sobre esa lista da exactamente lo cobrado; si no, se omite.
+  let listaCents: number | null = null
+  if (g.discount_pct != null) {
+    const serviceIds = [...new Set(renglones.map((r) => r.service_id).filter((x): x is string => !!x))]
+    if (serviceIds.length > 0) {
+      const { data: svcs, error: svcErr } = await admin.from("services").select("id, price_cents").in("id", serviceIds)
+      if (svcErr) console.error("[giftcards/admin] ficha, precios:", svcErr.message)
+      else {
+        const precio = new Map((svcs ?? []).map((s) => [s.id as string, s.price_cents as number]))
+        listaCents = precioSugerido(renglones.map((r) => (r.service_id ? (precio.get(r.service_id) ?? null) : null)))
+      }
+    }
+  }
+  const precioDicho = textoPrecio({
+    priceCents: g.price_cents,
+    discountPct: g.discount_pct,
+    listaCents: listaQueCuadra({ priceCents: g.price_cents, discountPct: g.discount_pct, listaCents }),
+  })
 
   // La base habla snake_case y el módulo camelCase: sin este mapeo todo sale "Sin usar".
   const paraModulo = renglones.map((r) => ({
@@ -142,7 +168,7 @@ export default async function GiftcardFichaPage({ params }: { params: Promise<{ 
         </div>
         {g.from_name && <p className="adm-sub" style={{ margin: "0 0 4px" }}>De parte de {g.from_name}</p>}
         <p className="adm-sub" style={{ margin: "0 0 4px" }}>
-          {fmtPrice(g.price_cents / 100)} · {fechaCorta(g.created_at)}
+          {precioDicho} · {fechaCorta(g.created_at)}
         </p>
         <p className="adm-sub" style={{ margin: "0 0 12px", fontFamily: "var(--font-mono), monospace" }}>
           {g.code}
