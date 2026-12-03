@@ -359,7 +359,7 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
               </div>
             ) : (
               <p style={{ fontSize: 12, color: "var(--ink-mute)", margin: 0 }}>
-                Escribí cuántos puntos de descuento y te muestro cuánto queda. El total de lista es {fmtPrice(sugeridoCents / 100)}.
+                Escribí qué porcentaje de descuento le hiciste y te muestro cuánto queda. El total de lista es {fmtPrice(sugeridoCents / 100)}.
               </p>
             )}
           </div>

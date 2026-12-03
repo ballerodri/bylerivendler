@@ -118,7 +118,7 @@ export async function crearGiftcard(
         recipient_name: limpio(input.recipientName),
         from_name: limpio(input.fromName),
         price_cents: input.priceCents,
-        discount_pct: input.discountPct,
+        discount_pct: input.discountPct ?? null,
         notes: limpio(input.notes),
         dedication: limpio(input.dedication),
         created_by: perfil.id,
@@ -229,7 +229,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
       recipient_name: limpio(input.recipientName),
       from_name: limpio(input.fromName),
       price_cents: input.priceCents,
-      discount_pct: input.discountPct,
+      discount_pct: input.discountPct ?? null,
       notes: limpio(input.notes),
       dedication: limpio(input.dedication),
     })
