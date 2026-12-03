@@ -1,0 +1,153 @@
+/**
+ * Las giftcards: un regalo de tratamientos que el salón vende y entrega en una
+ * tarjeta NFC.
+ *
+ * Una giftcard es una lista de tratamientos pensada para UNA persona (a veces
+ * con nombre, a veces todavía sin saberse). El link de la tarjeta es la única
+ * llave: no hay cuenta ni clave, y quien lo abre ve el nombre, los tratamientos
+ * y un botón de WhatsApp. Por eso el código es largo para adivinarlo y la página
+ * responde 404 igual ante un código que no existe que ante uno mal escrito.
+ *
+ * El canje lo marca Leri a mano, renglón por renglón, cuando el tratamiento se
+ * hace. Nada se tacha solo ni se descuenta de ningún lado: la clienta reserva
+ * por WhatsApp como siempre, y el estado de la tarjeta es sólo un reflejo de
+ * cuántos renglones ya están tachados.
+ *
+ * Todo lo que se puede probar vive acá: el estado, el código, los textos y la
+ * validación. Las pantallas y las acciones no repiten ninguna de estas reglas.
+ *
+ * Este módulo habla camelCase (`redeemedAt`, `serviceName`). La base devuelve
+ * snake_case; mapearlo es cosa de quien llama. Si acá se aceptaran las dos
+ * formas, un campo mal mapeado quedaría `undefined` y el renglón se vería como
+ * "sin tachar" en silencio.
+ */
+
+export type EstadoGiftcard = "sin-usar" | "a-medias" | "usada" | "anulada"
+
+export const ETIQUETA_ESTADO: Record<EstadoGiftcard, string> = {
+  "sin-usar": "Sin usar",
+  "a-medias": "A medias",
+  usada: "Usada",
+  anulada: "Anulada",
+}
+
+// Sin I, O, 0 ni 1: el código se dicta por teléfono y se lee de una captura.
+//
+// Es la misma lista que usa el código del adviento, y está repetida a propósito
+// en vez de importarla: el adviento es una campaña de un mes que en algún
+// momento se borra entera, y las giftcards no pueden depender de ella. Si se
+// borrara y esto la importara, se rompería el build de algo que no tiene nada
+// que ver.
+const LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+/**
+ * Un código como "GC-K7M2X9". Va en MAYÚSCULAS y `normalizarCodigo` también las
+ * fuerza al leer: la base no normaliza mayúsculas, así que sin ese par "abc" y
+ * "ABC" serían dos giftcards distintas.
+ */
+export function generarCodigo(azar: () => number = Math.random): string {
+  let cola = ""
+  for (let i = 0; i < 6; i++) cola += LETRAS[Math.floor(azar() * LETRAS.length) % LETRAS.length]
+  return "GC-" + cola
+}
+
+/**
+ * Deja el código como se guardó: sin espacios de los costados y en mayúsculas.
+ * Con basura no falla, devuelve basura en mayúsculas: que no exista se resuelve
+ * después, en la búsqueda, con un 404.
+ */
+export function normalizarCodigo(raw: string): string {
+  return (raw ?? "").trim().toUpperCase()
+}
+
+/**
+ * En qué punto está la tarjeta. "Anulada" gana siempre, aunque esté toda
+ * tachada: una tarjeta anulada no se puede canjear, y mostrarla como "usada"
+ * escondería que se canceló.
+ */
+export function estadoGiftcard(
+  items: { redeemedAt: string | null }[],
+  status: "active" | "void"
+): EstadoGiftcard {
+  if (status === "void") return "anulada"
+  const tachados = items.filter((i) => i.redeemedAt !== null).length
+  if (tachados === 0) return "sin-usar"
+  if (tachados === items.length) return "usada"
+  return "a-medias"
+}
+
+/**
+ * El renglón como se lee: "Vela Slim · abdomen". Usa el NOMBRE guardado en el
+ * renglón, no el del catálogo: si el servicio se borra o se renombra, la
+ * tarjeta ya entregada tiene que seguir diciendo lo que se regaló.
+ */
+export function textoTratamiento(item: { serviceName: string; detail: string | null }): string {
+  const detalle = item.detail?.trim()
+  return detalle ? `${item.serviceName} · ${detalle}` : item.serviceName
+}
+
+/** Lo que dice arriba de la tarjeta; sin nombre todavía, queda genérico. */
+export function nombreParaLaTarjeta(recipientName: string | null): string {
+  return recipientName?.trim() || "Para vos"
+}
+
+/**
+ * El precio que se le propone a Leri al armar la tarjeta, en centavos. Es sólo
+ * una sugerencia: los renglones de texto libre no tienen precio de catálogo y
+ * no suman, y ella puede cobrar otra cosa (un descuento, un pack).
+ */
+export function precioSugerido(preciosCents: (number | null)[]): number {
+  return preciosCents.reduce<number>((suma, p) => suma + (p ?? 0), 0)
+}
+
+/** "a", "a y b", "a, b y c". */
+function unirConY(partes: string[]): string {
+  if (partes.length <= 1) return partes.join("")
+  return partes.slice(0, -1).join(", ") + " y " + partes[partes.length - 1]
+}
+
+/**
+ * El mensaje que la persona le manda al salón, ya escrito. Devuelve SÓLO el
+ * texto: quien lo use lo envuelve con `whatsappLink()`. Así el texto exacto se
+ * puede probar sin el encoding de la URL de por medio.
+ *
+ * Lleva el código para que Leri encuentre la tarjeta al instante, y cada
+ * tratamiento con su detalle, porque "Vela Slim" solo no dice qué zona.
+ */
+export function mensajeWhatsapp(args: {
+  recipientName: string | null
+  items: { serviceName: string; detail: string | null }[]
+  code: string
+}): string {
+  const nombre = args.recipientName?.trim()
+  const quien = nombre ? `¡Hola! Soy ${nombre}.` : "¡Hola!"
+  const tratamientos = unirConY(args.items.map(textoTratamiento))
+  return `${quien} Tengo una giftcard de By Leri Vendler para ${tratamientos} (código ${args.code}) y quería sacar un turno.`
+}
+
+/**
+ * Lo mínimo para que una tarjeta tenga sentido. El nombre es opcional: puede no
+ * saberse al vender. Un renglón sin servicio del catálogo pasa (es texto libre,
+ * por ejemplo un pack), pero no uno con el nombre en blanco: la persona abriría
+ * su tarjeta y vería un renglón vacío.
+ */
+export function validarGiftcard(args: {
+  recipientName: string | null
+  items: { serviceId: string | null; serviceName: string }[]
+  priceCents: number
+}): { ok: true } | { ok: false; error: string } {
+  if (args.items.length === 0) return { ok: false, error: "Agregá al menos un tratamiento." }
+  if (args.items.some((i) => !i.serviceName.trim()))
+    return { ok: false, error: "Hay un tratamiento sin nombre." }
+  if (!Number.isInteger(args.priceCents) || args.priceCents < 0)
+    return { ok: false, error: "El precio no es válido." }
+  return { ok: true }
+}
+
+/**
+ * Los renglones que ya se tacharon. Esos no se pueden tocar al editar la
+ * tarjeta: borrarlos o cambiarlos reescribiría un tratamiento que ya se hizo.
+ */
+export function itemsBloqueados(items: { id: string; redeemedAt: string | null }[]): string[] {
+  return items.filter((i) => i.redeemedAt !== null).map((i) => i.id)
+}

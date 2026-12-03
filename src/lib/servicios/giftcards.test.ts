@@ -1,0 +1,177 @@
+import { describe, it, expect } from "vitest"
+import {
+  generarCodigo,
+  normalizarCodigo,
+  estadoGiftcard,
+  textoTratamiento,
+  nombreParaLaTarjeta,
+  precioSugerido,
+  mensajeWhatsapp,
+  validarGiftcard,
+  itemsBloqueados,
+  ETIQUETA_ESTADO,
+} from "./giftcards"
+
+describe("generarCodigo", () => {
+  it("arranca con GC- y tiene seis caracteres atras", () => {
+    expect(generarCodigo(() => 0)).toMatch(/^GC-[A-Z2-9]{6}$/)
+  })
+  it("no usa I, O, 0 ni 1: el codigo se dicta por telefono", () => {
+    for (let i = 0; i < 200; i++) expect(generarCodigo()).not.toMatch(/[IO01]/)
+  })
+  it("con azar distinto da codigos distintos", () => {
+    expect(generarCodigo(() => 0)).not.toBe(generarCodigo(() => 0.99))
+  })
+})
+
+describe("normalizarCodigo", () => {
+  it("pasa a mayusculas y recorta espacios", () => {
+    expect(normalizarCodigo("  gc-k7m2x9 ")).toBe("GC-K7M2X9")
+  })
+  it("deja en paz un codigo ya bien escrito", () => {
+    expect(normalizarCodigo("GC-K7M2X9")).toBe("GC-K7M2X9")
+  })
+  it("con basura devuelve basura en mayusculas, no explota", () => {
+    expect(normalizarCodigo("../../etc")).toBe("../../ETC")
+  })
+})
+
+describe("estadoGiftcard", () => {
+  const sinUsar = { redeemedAt: null }
+  const usado = { redeemedAt: "2026-12-10T14:00:00Z" }
+
+  it("anulada gana siempre, aunque este todo tachado", () => {
+    expect(estadoGiftcard([usado, usado], "void")).toBe("anulada")
+  })
+  it("ninguno tachado es sin-usar", () => {
+    expect(estadoGiftcard([sinUsar, sinUsar], "active")).toBe("sin-usar")
+  })
+  it("algunos tachados es a-medias", () => {
+    expect(estadoGiftcard([usado, sinUsar], "active")).toBe("a-medias")
+  })
+  it("todos tachados es usada", () => {
+    expect(estadoGiftcard([usado, usado], "active")).toBe("usada")
+  })
+  it("sin renglones no rompe: sin-usar", () => {
+    expect(estadoGiftcard([], "active")).toBe("sin-usar")
+  })
+})
+
+describe("textoTratamiento", () => {
+  it("sin detalle es solo el nombre", () => {
+    expect(textoTratamiento({ serviceName: "Masaje descontracturante", detail: null })).toBe(
+      "Masaje descontracturante"
+    )
+  })
+  it("con detalle lo pega con un punto medio", () => {
+    expect(textoTratamiento({ serviceName: "Vela Slim", detail: "abdomen" })).toBe("Vela Slim · abdomen")
+  })
+  it("un detalle en blanco cuenta como sin detalle", () => {
+    expect(textoTratamiento({ serviceName: "Vela Slim", detail: "   " })).toBe("Vela Slim")
+  })
+  it("usa el nombre guardado aunque el servicio ya no exista en el catalogo", () => {
+    // service_id quedo en null por el on delete set null: el nombre es la foto.
+    expect(textoTratamiento({ serviceName: "Bronceado sin sol", detail: null })).toBe("Bronceado sin sol")
+  })
+})
+
+describe("nombreParaLaTarjeta", () => {
+  it("devuelve el nombre si lo hay", () => {
+    expect(nombreParaLaTarjeta("Delfi")).toBe("Delfi")
+  })
+  it("sin nombre dice Para vos", () => {
+    expect(nombreParaLaTarjeta(null)).toBe("Para vos")
+    expect(nombreParaLaTarjeta("")).toBe("Para vos")
+    expect(nombreParaLaTarjeta("   ")).toBe("Para vos")
+  })
+})
+
+describe("precioSugerido", () => {
+  it("suma los precios del catalogo", () => {
+    expect(precioSugerido([4500000, 3000000])).toBe(7500000)
+  })
+  it("los renglones de texto libre no suman", () => {
+    expect(precioSugerido([4500000, null])).toBe(4500000)
+  })
+  it("sin renglones es cero", () => {
+    expect(precioSugerido([])).toBe(0)
+  })
+})
+
+describe("mensajeWhatsapp", () => {
+  const masaje = { serviceName: "Masaje descontracturante", detail: null }
+  const facial = { serviceName: "Limpieza facial profunda", detail: null }
+  const vela = { serviceName: "Vela Slim", detail: "abdomen" }
+
+  it("con nombre y un tratamiento", () => {
+    expect(mensajeWhatsapp({ recipientName: "Delfi", items: [masaje], code: "GC-K7M2X9" })).toBe(
+      "¡Hola! Soy Delfi. Tengo una giftcard de By Leri Vendler para Masaje descontracturante (código GC-K7M2X9) y quería sacar un turno."
+    )
+  })
+  it("dos tratamientos van con y", () => {
+    expect(mensajeWhatsapp({ recipientName: "Delfi", items: [masaje, facial], code: "GC-K7M2X9" })).toContain(
+      "para Masaje descontracturante y Limpieza facial profunda (código GC-K7M2X9)"
+    )
+  })
+  it("tres van con comas y la ultima con y, e incluyen el detalle", () => {
+    expect(mensajeWhatsapp({ recipientName: "Delfi", items: [masaje, facial, vela], code: "GC-K7M2X9" })).toContain(
+      "para Masaje descontracturante, Limpieza facial profunda y Vela Slim · abdomen (código GC-K7M2X9)"
+    )
+  })
+  it("sin nombre arranca directo, sin el Soy", () => {
+    expect(mensajeWhatsapp({ recipientName: null, items: [masaje], code: "GC-K7M2X9" })).toBe(
+      "¡Hola! Tengo una giftcard de By Leri Vendler para Masaje descontracturante (código GC-K7M2X9) y quería sacar un turno."
+    )
+  })
+})
+
+describe("validarGiftcard", () => {
+  const unItem = [{ serviceId: "uuid-1", serviceName: "Masaje descontracturante" }]
+
+  it("una giftcard normal pasa", () => {
+    expect(validarGiftcard({ recipientName: "Delfi", items: unItem, priceCents: 4500000 })).toEqual({ ok: true })
+  })
+  it("sin nombre tambien pasa: puede no saberse al vender", () => {
+    expect(validarGiftcard({ recipientName: null, items: unItem, priceCents: 4500000 })).toEqual({ ok: true })
+  })
+  it("sin ningun tratamiento no pasa", () => {
+    const r = validarGiftcard({ recipientName: "Delfi", items: [], priceCents: 0 })
+    expect(r.ok).toBe(false)
+  })
+  it("un renglon de texto libre sin servicio pasa", () => {
+    const items = [{ serviceId: null, serviceName: "Un pack de 6 sesiones de Vela Slim" }]
+    expect(validarGiftcard({ recipientName: "Delfi", items, priceCents: 9000000 })).toEqual({ ok: true })
+  })
+  it("un renglon vacio del todo no pasa", () => {
+    const items = [{ serviceId: null, serviceName: "   " }]
+    expect(validarGiftcard({ recipientName: "Delfi", items, priceCents: 0 }).ok).toBe(false)
+  })
+  it("precio negativo o con decimales no pasa", () => {
+    expect(validarGiftcard({ recipientName: "Delfi", items: unItem, priceCents: -1 }).ok).toBe(false)
+    expect(validarGiftcard({ recipientName: "Delfi", items: unItem, priceCents: 10.5 }).ok).toBe(false)
+  })
+})
+
+describe("itemsBloqueados", () => {
+  it("devuelve los ids de los renglones ya tachados", () => {
+    const items = [
+      { id: "a", redeemedAt: "2026-12-10T14:00:00Z" },
+      { id: "b", redeemedAt: null },
+    ]
+    expect(itemsBloqueados(items)).toEqual(["a"])
+  })
+  it("sin ninguno tachado devuelve lista vacia", () => {
+    expect(itemsBloqueados([{ id: "a", redeemedAt: null }])).toEqual([])
+  })
+})
+
+describe("ETIQUETA_ESTADO", () => {
+  it("tiene el texto de cada estado", () => {
+    expect(ETIQUETA_ESTADO).toEqual({
+      "sin-usar": "Sin usar",
+      "a-medias": "A medias",
+      usada: "Usada",
+      anulada: "Anulada",
+    })
+  })
+})
