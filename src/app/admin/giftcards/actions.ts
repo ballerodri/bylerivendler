@@ -39,7 +39,12 @@ function db() {
   )
 }
 
-/** Devuelve el perfil si puede operar el panel (admin o recepción). */
+/**
+ * Devuelve el perfil si puede operar el panel (admin o recepción).
+ *
+ * Es copia de `quienLlama()` (y de `db()`) de src/app/admin/adviento/actions.ts:
+ * un cambio en una va en las dos.
+ */
 async function quienLlama() {
   const ssr = await createSsrClient()
   const {
@@ -156,7 +161,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
 
   const { data: actuales, error: leerErr } = await admin
     .from("giftcard_items")
-    .select("id, redeemed_at, service_name, detail")
+    .select("id, redeemed_at, service_name, detail, service_id, sort_order")
     .eq("giftcard_id", id)
   if (leerErr || !actuales) {
     console.error("[giftcards/admin] editar leer:", leerErr?.message)
@@ -180,7 +185,21 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
       return { ok: false, error: mensajeBloqueo }
   }
 
-  const { data: cabecera, error: updErr } = await admin
+  // Los valores de la cabecera de antes, para devolverlos si algo falla más
+  // abajo: la giftcard se guarda todo o nada, y el nombre es lo que la persona
+  // lee en su tarjeta.
+  const { data: previa, error: previaErr } = await admin
+    .from("giftcards")
+    .select("recipient_name, from_name, price_cents, notes")
+    .eq("id", id)
+    .maybeSingle()
+  if (previaErr) {
+    console.error("[giftcards/admin] editar leer cabecera:", previaErr.message)
+    return { ok: false, error: "No se pudo leer la giftcard." }
+  }
+  if (!previa) return { ok: false, error: "No se encontró la giftcard." }
+
+  const { error: updErr } = await admin
     .from("giftcards")
     .update({
       recipient_name: limpio(input.recipientName),
@@ -189,13 +208,14 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
       notes: limpio(input.notes),
     })
     .eq("id", id)
-    .select("id")
-    .maybeSingle()
   if (updErr) {
     console.error("[giftcards/admin] editar cabecera:", updErr.message)
     return { ok: false, error: "No se pudo guardar los cambios." }
   }
-  if (!cabecera) return { ok: false, error: "No se encontró la giftcard." }
+  const restaurarCabecera = async () => {
+    const { error } = await admin.from("giftcards").update(previa).eq("id", id)
+    if (error) console.error("[giftcards/admin] restaurar cabecera:", error.message)
+  }
 
   // Rehacer los renglones sin dejar la giftcard vacía ni un instante: primero
   // los nuevos, después se borran los viejos que no están tachados. Los tachados
@@ -217,6 +237,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
     const { data: insertados, error: insErr } = await admin.from("giftcard_items").insert(nuevos).select("id")
     if (insErr || !insertados) {
       console.error("[giftcards/admin] editar renglones:", insErr?.message)
+      await restaurarCabecera()
       return { ok: false, error: "No se pudo guardar los tratamientos. Quedaron los anteriores." }
     }
     idsNuevos = insertados.map((r: { id: string }) => r.id)
@@ -225,28 +246,52 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
   const viejosSinTachar = actuales.filter((a) => !esBloqueado(a.id as string)).map((a) => a.id as string)
   if (viejosSinTachar.length > 0) {
     // `redeemed_at is null` además del id: si alguien tachó uno justo ahora, no se borra.
-    const { error: delErr } = await admin
+    const { data: borrados, error: delErr } = await admin
       .from("giftcard_items")
       .delete()
       .eq("giftcard_id", id)
       .in("id", viejosSinTachar)
       .is("redeemed_at", null)
-    if (delErr) {
-      console.error("[giftcards/admin] editar borrar viejos:", delErr.message)
-      // Sin el borrado quedarían los renglones viejos Y los nuevos (duplicados).
-      if (idsNuevos.length > 0) {
-        const { error: undoErr } = await admin.from("giftcard_items").delete().in("id", idsNuevos)
-        if (undoErr)
-          return {
-            ok: false,
-            error: "Los tratamientos quedaron duplicados por un error de guardado. Volvé a apretar Guardar para arreglarlo.",
-          }
+      .select("id")
+    const borradosIds = (borrados ?? []).map((r: { id: string }) => r.id)
+    if (delErr || borradosIds.length !== viejosSinTachar.length) {
+      if (delErr) console.error("[giftcards/admin] editar borrar viejos:", delErr.message)
+      // Deshacer todo: volver a poner los viejos que sí se borraron, sacar los
+      // nuevos y devolver la cabecera. Si un viejo se salvó porque alguien lo
+      // tachó justo ahora, sigue en su lugar y no hace falta tocarlo.
+      const reponer = actuales
+        .filter((a) => borradosIds.includes(a.id as string))
+        .map((a) => ({
+          id: a.id,
+          giftcard_id: id,
+          service_id: a.service_id,
+          service_name: a.service_name,
+          detail: a.detail,
+          sort_order: a.sort_order,
+        }))
+      let fallo = false
+      if (reponer.length > 0) {
+        const { error } = await admin.from("giftcard_items").insert(reponer)
+        if (error) fallo = true
       }
+      if (idsNuevos.length > 0) {
+        const { error } = await admin.from("giftcard_items").delete().in("id", idsNuevos)
+        if (error) fallo = true
+      }
+      await restaurarCabecera()
+      if (fallo)
+        return {
+          ok: false,
+          error: "Hubo un error de guardado y la lista de tratamientos puede haber quedado mal. Abrí la ficha y revisala.",
+        }
+      if (!delErr)
+        return { ok: false, error: "Alguien tachó un tratamiento mientras guardabas. Abrí la ficha de nuevo." }
       return { ok: false, error: "No se pudo reemplazar los tratamientos. Quedaron los anteriores." }
     }
   }
 
   // Los tachados siguen igual; sólo puede haber cambiado su lugar en la lista.
+  let ordenFallo = false
   for (let i = 0; i < input.items.length; i++) {
     const itemId = input.items[i].id
     if (!esBloqueado(itemId)) continue
@@ -255,10 +300,14 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
       .update({ sort_order: i })
       .eq("id", itemId!)
       .eq("giftcard_id", id)
-    if (ordenErr) console.error("[giftcards/admin] editar orden:", ordenErr.message)
+    if (ordenErr) {
+      console.error("[giftcards/admin] editar orden:", ordenErr.message)
+      ordenFallo = true
+    }
   }
 
   revalidar(id)
+  if (ordenFallo) return { ok: true, error: "Se guardó, pero no se pudo reordenar la lista." }
   return { ok: true }
 }
 
