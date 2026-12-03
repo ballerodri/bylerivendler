@@ -43,6 +43,7 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
   const [recipientName, setRecipientName] = useState(inicial?.input.recipientName ?? "")
   const [fromName, setFromName] = useState(inicial?.input.fromName ?? "")
   const [notes, setNotes] = useState(inicial?.input.notes ?? "")
+  const [dedication, setDedication] = useState(inicial?.input.dedication ?? "")
   const [renglones, setRenglones] = useState<Renglon[]>(() =>
     inicial
       ? inicial.input.items.map((it) => ({
@@ -99,9 +100,16 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
   const quitar = (key: string) => setRenglones((rs) => rs.filter((r) => r.key !== key))
 
   const guardar = () => {
-    if (renglones.length === 0) { setError("Agregá al menos un tratamiento."); return }
-    if (renglones.some((r) => r.serviceId === "")) { setError("Hay un tratamiento sin elegir."); return }
-    if (renglones.some((r) => !r.serviceName.trim())) { setError("Hay un renglón de texto libre vacío."); return }
+    // El renglón de tratamiento que arranca puesto y nunca se tocó no cuenta si
+    // hay otros con contenido: si no, quien sólo carga texto libre se topa con
+    // «sin elegir» por un renglón que nunca vio.
+    const sinTocar = (r: Renglon) => r.id === null && r.serviceId === "" && !r.detail.trim()
+    const conContenido = renglones.filter((r) => !sinTocar(r))
+    const usados = conContenido.length > 0 ? conContenido : renglones
+
+    if (usados.length === 0) { setError("Agregá al menos un tratamiento."); return }
+    if (usados.some((r) => r.serviceId === "")) { setError("Hay un tratamiento sin elegir."); return }
+    if (usados.some((r) => !r.serviceName.trim())) { setError("Hay un renglón de texto libre vacío."); return }
 
     setError(null)
     const input: GiftcardInput = {
@@ -109,7 +117,8 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
       fromName: fromName.trim() || null,
       priceCents,
       notes: notes.trim() || null,
-      items: renglones.map((r) => ({
+      dedication: dedication.trim() || null,
+      items: usados.map((r) => ({
         id: r.id,
         serviceId: r.serviceId || null,
         serviceName: r.serviceName.trim(),
@@ -122,16 +131,14 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
       // `ok: false`: revienta. Sin este try no se ve NADA y el formulario queda
       // en la nada. Al crear eso es caro: si el corte fue después de guardar,
       // volver a apretar hace una SEGUNDA giftcard con otro código.
+      let volver = false
       try {
         if (inicial) {
           const res = await editarGiftcard(inicial.id, input)
           // `ok` dice si se guardó; `error`, si hay algo que contarle. Pueden venir
           // juntos (se guardó, pero el orden no): el mensaje se muestra siempre.
           if (res.error) setError(res.error)
-          if (res.ok && !res.error) {
-            router.push(`/admin/giftcards/${inicial.id}`)
-            router.refresh()
-          }
+          volver = res.ok && !res.error
         } else {
           const res = await crearGiftcard(input)
           if (res.error) setError(res.error)
@@ -144,6 +151,11 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
             ? "No se pudo guardar. Probá de nuevo."
             : "No se pudo confirmar si se guardó. Antes de crear otra, buscala en la lista de giftcards."
         )
+      }
+      // Fuera del try: si navegar fallara, no tiene que decir que no se guardó.
+      if (volver && inicial) {
+        router.push(`/admin/giftcards/${inicial.id}`)
+        router.refresh()
       }
     })
   }
@@ -282,6 +294,7 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
             className="adm-input"
             type="number"
             min="0"
+            step="0.01"
             value={precioTexto}
             onChange={(e) => { setPrecioTocado(true); setPrecioManual(e.target.value) }}
             style={{ paddingLeft: 28, width: 160 }}
@@ -306,7 +319,21 @@ export default function GiftcardForm({ servicios, inicial }: Props) {
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Ej: Pagó la mamá, Silvia. Transferencia 2/12."
         />
-        <p style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 6 }}>Sólo la ve el panel.</p>
+        <p style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 6 }}>Sólo la ve el panel. La clienta no la ve.</p>
+      </div>
+
+      <div>
+        <label className="adm-label">Dedicatoria (opcional)</label>
+        <textarea
+          className="adm-input"
+          rows={5}
+          value={dedication}
+          onChange={(e) => setDedication(e.target.value)}
+          placeholder="Ej: Un mimo para vos. Para que disfrutes y te relajes. Te queremos."
+        />
+        <p style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 6 }}>
+          La escribe quien regala. Se ve en la página de la clienta, tal cual la escribas (con los saltos de línea).
+        </p>
       </div>
 
       {error && <p role="alert" style={{ fontSize: 13, color: ROJO }}>{error}</p>}

@@ -13,6 +13,7 @@ create table if not exists public.giftcards (
   from_name text,                     -- "Mamá". Opcional.
   price_cents int not null default 0 check (price_cents >= 0),
   notes text,                         -- nota interna de Leri. No la ve nadie más que el panel.
+  dedication text,                    -- el mensaje de quien regala para quien recibe. Se ve en la página pública (a diferencia de notes, que es interna).
 
   status text not null default 'active'
     check (status in ('active', 'void')),

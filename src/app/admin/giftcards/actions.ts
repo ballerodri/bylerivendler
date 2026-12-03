@@ -26,6 +26,7 @@ export type GiftcardInput = {
   fromName: string | null
   priceCents: number
   notes: string | null
+  dedication: string | null // el mensaje de quien regala: se imprime en la página de la clienta
   items: RenglonInput[]
 }
 
@@ -116,6 +117,7 @@ export async function crearGiftcard(
         from_name: limpio(input.fromName),
         price_cents: input.priceCents,
         notes: limpio(input.notes),
+        dedication: limpio(input.dedication),
         created_by: perfil.id,
       })
       .select("id, code")
@@ -208,7 +210,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
   // lee en su tarjeta.
   const { data: previa, error: previaErr } = await admin
     .from("giftcards")
-    .select("recipient_name, from_name, price_cents, notes")
+    .select("recipient_name, from_name, price_cents, notes, dedication")
     .eq("id", id)
     .maybeSingle()
   if (previaErr) {
@@ -224,6 +226,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
       from_name: limpio(input.fromName),
       price_cents: input.priceCents,
       notes: limpio(input.notes),
+      dedication: limpio(input.dedication),
     })
     .eq("id", id)
   if (updErr) {
@@ -309,7 +312,10 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
         }
       }
       // Si no se pudieron reponer los viejos, los nuevos son todo lo que queda:
-      // una giftcard duplicada se arregla mirando la ficha, una vacía no se arregla.
+      // no se borran, y la giftcard queda con los renglones NUEVOS (se arregla
+      // mirando la ficha); borrarlos la dejaría vacía y eso no se arregla. La
+      // giftcard duplicada es la otra rama: los viejos volvieron pero los nuevos
+      // no se pudieron sacar.
       if (idsNuevos.length > 0 && !reposicionFallo) {
         const { error } = await admin.from("giftcard_items").delete().in("id", idsNuevos)
         if (error) {

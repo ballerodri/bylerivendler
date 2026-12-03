@@ -56,6 +56,36 @@
   mask: url(/assets/logo-crop.png) center / contain no-repeat;
 }
 
+/* Lo primero que se lee: que es un regalo. */
+.gc__lead {
+  margin: -6px 0 -6px;
+  font-family: var(--script);
+  font-weight: 400;
+  font-size: 22px;
+  line-height: 1.25;
+  color: var(--sheet);
+  text-align: center;
+}
+
+/* ── La dedicatoria ───────────────────────────────────────────────────── */
+/* Una caja más suave que la tarjeta dorada: es la voz de quien regala. */
+.gc__dedic {
+  width: 100%;
+  margin: 0;
+  padding: 12px 14px 13px;
+  background: rgba(201, 167, 142, 0.09);
+  border: 1px solid rgba(201, 167, 142, 0.28);
+  border-radius: 12px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nude-soft);
+  text-align: center;
+  white-space: pre-line; /* respeta los saltos de línea que escribió quien regala */
+  overflow-wrap: anywhere;
+}
+
 /* ── La tarjeta ───────────────────────────────────────────────────────── */
 .gc__card {
   position: relative;

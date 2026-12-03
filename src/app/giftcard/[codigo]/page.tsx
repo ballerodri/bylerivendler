@@ -73,6 +73,12 @@ export default async function GiftcardPage({
       <div className="gc__wrap">
         <div className="gc__logo" role="img" aria-label="By Leri Vendler" />
 
+        <p className="gc__lead">
+          Te espera un regalo
+          <br />
+          muy especial
+        </p>
+
         <div className="gc__card">
           <span className="gc__tag">Giftcard</span>
           <h1 className="gc__name">{nombre}</h1>
@@ -90,8 +96,10 @@ export default async function GiftcardPage({
           {tarjeta.fromName && <p className="gc__from">de parte de {tarjeta.fromName}</p>}
         </div>
 
+        {tarjeta.dedication && <p className="gc__dedic">{tarjeta.dedication}</p>}
+
         <a className="gc__btn" href={wa}>
-          Pedí tu turno por WhatsApp
+          Coordinemos tu día especial
         </a>
       </div>
     </div>
@@ -131,7 +139,7 @@ async function buscar(code: string) {
 
   const { data: gc, error } = await db
     .from("giftcards")
-    .select("id, code, recipient_name, from_name, status")
+    .select("id, code, recipient_name, from_name, dedication, status")
     .eq("code", code)
     .maybeSingle()
   if (error) {
@@ -154,6 +162,7 @@ async function buscar(code: string) {
     code: gc.code as string,
     recipientName: (gc.recipient_name as string | null) ?? null,
     fromName: (gc.from_name as string | null)?.trim() || null,
+    dedication: (gc.dedication as string | null)?.trim() || null,
     items: (items ?? []).map((i) => ({
       serviceName: i.service_name as string,
       detail: (i.detail as string | null) ?? null,

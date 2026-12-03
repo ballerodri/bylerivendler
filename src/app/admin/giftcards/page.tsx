@@ -170,7 +170,13 @@ export default async function AdminGiftcardsPage({
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
                   <CopiarLink url={link} />
                   {/* Para verla como la va a ver la clienta, antes de entregar la tarjeta. */}
-                  <a href={link} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>
+                  <a
+                    href={link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ fontSize: 12 }}
+                    aria-label={`Ver cómo lo ve la clienta: giftcard de ${nombreParaLaTarjeta(g.recipient_name)}`}
+                  >
                     Ver cómo lo ve la clienta
                   </a>
                 </div>

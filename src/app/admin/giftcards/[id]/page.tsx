@@ -31,6 +31,7 @@ type Fila = {
   from_name: string | null
   price_cents: number
   notes: string | null
+  dedication: string | null
   status: "active" | "void"
   created_at: string
   items: ItemRow[] | null
@@ -80,7 +81,7 @@ export default async function GiftcardFichaPage({ params }: { params: Promise<{ 
   const { data, error } = await admin
     .from("giftcards")
     .select(
-      "id, code, recipient_name, from_name, price_cents, notes, status, created_at, items:giftcard_items(id, service_name, detail, sort_order, redeemed_at, redeemed_by)"
+      "id, code, recipient_name, from_name, price_cents, notes, dedication, status, created_at, items:giftcard_items(id, service_name, detail, sort_order, redeemed_at, redeemed_by)"
     )
     .eq("id", id)
     .maybeSingle()
@@ -148,8 +149,29 @@ export default async function GiftcardFichaPage({ params }: { params: Promise<{ 
         </p>
         {g.notes && (
           <p className="adm-sub" style={{ margin: "0 0 12px" }}>
-            <strong>Nota interna:</strong> {g.notes}
+            <strong>Nota interna (sólo el panel):</strong> {g.notes}
           </p>
+        )}
+        {g.dedication && (
+          <div style={{ margin: "0 0 12px" }}>
+            <p className="adm-sub" style={{ margin: "0 0 4px" }}>
+              <strong>Dedicatoria (la lee quien recibe el regalo):</strong>
+            </p>
+            <p
+              style={{
+                margin: 0,
+                padding: "10px 12px",
+                whiteSpace: "pre-line",
+                fontFamily: "var(--serif)",
+                fontStyle: "italic",
+                fontSize: 15,
+                borderLeft: "3px solid var(--gold, #b68a5f)",
+                background: "rgba(182,138,95,0.08)",
+              }}
+            >
+              {g.dedication}
+            </p>
+          </div>
         )}
         <div style={{ display: "flex", justifyContent: "flex-start", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <CopiarLink url={link} />
