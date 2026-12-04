@@ -540,6 +540,43 @@ ni número. Dos consecuencias para el diseño:
 
 ---
 
+## 13 bis. Cómo se cargó el precio (agregado el 3 de diciembre, después del primer deploy)
+
+Leri cobra de dos maneras y las dos tienen que poder anotarse:
+
+- **"30% off"** — un descuento sobre el total de lista de los tratamientos elegidos.
+- **Un número a secas** — el monto que cobró, sin porcentaje de por medio.
+
+Palabras de Balle: *"a veces cobra no sé 30% off y a veces pone ella un número sin calcular
+porcentaje."*
+
+**Lo que se guarda:** una columna nueva `discount_pct int` en `giftcards`, nullable, con
+`check (discount_pct >= 0 and discount_pct <= 100)`. `null` = se cargó un monto a secas.
+`price_cents` sigue siendo siempre **lo que efectivamente cobró**, se haya calculado como
+se haya calculado.
+
+**El formulario** ofrece las dos maneras de llenar el precio. Con porcentaje, muestra la cuenta
+a la vista: total de lista, descuento y resultado. Con monto, el campo de siempre.
+
+**La ficha** dice cómo se cargó: "30% off sobre $100.000 → $70.000", o sólo el monto.
+
+**Dos decisiones, mías:**
+
+1. **El monto queda congelado.** Si después se le agrega o se le saca un tratamiento a la
+   giftcard, `price_cents` **no** se recalcula. Lo que la clienta pagó ya pasó; el porcentaje
+   queda como registro de cómo se armó el precio, no como una fórmula viva. Recalcular
+   silenciosamente el precio de algo ya cobrado es la clase de error que nadie nota hasta que
+   las cuentas no cierran.
+2. **El porcentaje necesita precios de lista.** Los renglones de texto libre no tienen precio
+   (`precioSugerido` los cuenta como 0), así que una giftcard hecha sólo de texto libre no tiene
+   sobre qué calcular: en ese caso la pantalla pide el monto directo en vez de dejar un 0.
+
+**Despliegue:** la migración del 3 de diciembre ya está aplicada en producción, así que esto va
+en una migración NUEVA (`20261203100000_giftcard_descuento.sql`) y vuelve a ser el despliegue en
+dos pushes.
+
+---
+
 ## 14. Fuera de alcance, anotado para después
 
 - Giftcards por monto de plata, con saldo.

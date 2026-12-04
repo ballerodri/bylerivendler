@@ -10,6 +10,9 @@ import {
   validarGiftcard,
   itemsBloqueados,
   cambioProhibido,
+  precioConDescuento,
+  textoPrecio,
+  listaQueCuadra,
   ETIQUETA_ESTADO,
 } from "./giftcards"
 
@@ -254,5 +257,96 @@ describe("redeemedAt ausente (undefined)", () => {
   it("itemsBloqueados no bloquea un renglon sin el campo", () => {
     const items = [{ id: "a" } as { id: string; redeemedAt: string | null }]
     expect(itemsBloqueados(items)).toEqual([])
+  })
+})
+
+describe("precioConDescuento", () => {
+  it("0% no descuenta nada", () => {
+    expect(precioConDescuento(10000000, 0)).toBe(10000000)
+  })
+  it("100% es gratis (un regalo legitimo)", () => {
+    expect(precioConDescuento(10000000, 100)).toBe(0)
+  })
+  it("30% de $100.000 deja $70.000", () => {
+    expect(precioConDescuento(10000000, 30)).toBe(7000000)
+  })
+  it("una lista de 0 da 0", () => {
+    expect(precioConDescuento(0, 30)).toBe(0)
+  })
+  it("redondea a centavos enteros, hacia arriba en la mitad", () => {
+    // 33% de 1001 centavos: 1001 * 67 / 100 = 670,67 -> 671
+    expect(precioConDescuento(1001, 33)).toBe(671)
+    // mitad exacta: 1005 * 50 / 100 = 502,5 -> 503
+    expect(precioConDescuento(1005, 50)).toBe(503)
+    // 1 centavo al 50% = 0,5 -> 1
+    expect(precioConDescuento(1, 50)).toBe(1)
+  })
+  it("siempre devuelve un entero no negativo, para todo porcentaje", () => {
+    for (const lista of [0, 1, 7, 999, 1234567]) {
+      for (let pct = 0; pct <= 100; pct++) {
+        const r = precioConDescuento(lista, pct)
+        expect(Number.isInteger(r)).toBe(true)
+        expect(r).toBeGreaterThanOrEqual(0)
+        expect(r).toBeLessThanOrEqual(lista)
+      }
+    }
+  })
+  it("un porcentaje fuera de rango se acota en vez de dar negativo", () => {
+    expect(precioConDescuento(5000, 150)).toBe(0)
+    expect(precioConDescuento(5000, -10)).toBe(5000)
+  })
+})
+
+describe("textoPrecio", () => {
+  it("con porcentaje y lista: el descuento, sobre cuanto y lo que quedo", () => {
+    expect(textoPrecio({ priceCents: 7000000, discountPct: 30, listaCents: 10000000 })).toBe(
+      "30% off sobre $100.000 → $70.000"
+    )
+  })
+  it("con porcentaje pero sin lista confiable: no inventa el total", () => {
+    expect(textoPrecio({ priceCents: 7000000, discountPct: 30, listaCents: null })).toBe("30% off → $70.000")
+  })
+  it("sin porcentaje: solo el monto", () => {
+    expect(textoPrecio({ priceCents: 7000000, discountPct: null, listaCents: 10000000 })).toBe("$70.000")
+    expect(textoPrecio({ priceCents: 7000000, discountPct: null, listaCents: null })).toBe("$70.000")
+  })
+  it("muestra los centavos solo si los hay", () => {
+    expect(textoPrecio({ priceCents: 1550050, discountPct: null, listaCents: null })).toBe("$15.500,50")
+  })
+  it("gratis", () => {
+    expect(textoPrecio({ priceCents: 0, discountPct: 100, listaCents: null })).toBe("100% off → $0")
+  })
+})
+
+describe("listaQueCuadra", () => {
+  it("devuelve la lista si reproduce lo cobrado", () => {
+    expect(listaQueCuadra({ priceCents: 7000000, discountPct: 30, listaCents: 10000000 })).toBe(10000000)
+  })
+  it("null si los precios cambiaron y ya no cuadra", () => {
+    expect(listaQueCuadra({ priceCents: 7000000, discountPct: 30, listaCents: 12000000 })).toBeNull()
+  })
+  it("null si la lista es 0 o no se pudo calcular", () => {
+    expect(listaQueCuadra({ priceCents: 0, discountPct: 30, listaCents: 0 })).toBeNull()
+    expect(listaQueCuadra({ priceCents: 7000000, discountPct: 30, listaCents: null })).toBeNull()
+  })
+  it("null con 0% o 100%: cualquier lista cuadraria, no prueba nada", () => {
+    expect(listaQueCuadra({ priceCents: 10000000, discountPct: 0, listaCents: 10000000 })).toBeNull()
+    expect(listaQueCuadra({ priceCents: 0, discountPct: 100, listaCents: 10000000 })).toBeNull()
+  })
+  it("null si no hubo porcentaje", () => {
+    expect(listaQueCuadra({ priceCents: 7000000, discountPct: null, listaCents: 10000000 })).toBeNull()
+  })
+})
+
+describe("validarGiftcard con porcentaje", () => {
+  const base = { recipientName: null, items: [{ serviceId: null, serviceName: "x" }], priceCents: 100 }
+  it("acepta null y enteros de 0 a 100", () => {
+    for (const d of [null, 0, 30, 100]) expect(validarGiftcard({ ...base, discountPct: d }).ok).toBe(true)
+  })
+  it("rechaza fuera de rango o con decimales", () => {
+    for (const d of [-1, 101, 30.5, NaN]) expect(validarGiftcard({ ...base, discountPct: d }).ok).toBe(false)
+  })
+  it("sin el campo sigue andando", () => {
+    expect(validarGiftcard(base).ok).toBe(true)
   })
 })

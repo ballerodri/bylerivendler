@@ -25,6 +25,7 @@ export type GiftcardInput = {
   recipientName: string | null
   fromName: string | null
   priceCents: number
+  discountPct: number | null // cómo se armó el precio: null = un monto a secas. priceCents manda siempre.
   notes: string | null
   dedication: string | null // el mensaje de quien regala: se imprime en la página de la clienta
   items: RenglonInput[]
@@ -99,6 +100,7 @@ export async function crearGiftcard(
     recipientName: input.recipientName,
     items: input.items,
     priceCents: input.priceCents,
+    discountPct: input.discountPct,
   })
   if (!valida.ok) return { ok: false, error: valida.error }
 
@@ -116,6 +118,7 @@ export async function crearGiftcard(
         recipient_name: limpio(input.recipientName),
         from_name: limpio(input.fromName),
         price_cents: input.priceCents,
+        discount_pct: input.discountPct ?? null,
         notes: limpio(input.notes),
         dedication: limpio(input.dedication),
         created_by: perfil.id,
@@ -175,6 +178,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
     recipientName: input.recipientName,
     items: input.items,
     priceCents: input.priceCents,
+    discountPct: input.discountPct,
   })
   if (!valida.ok) return { ok: false, error: valida.error }
 
@@ -210,7 +214,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
   // lee en su tarjeta.
   const { data: previa, error: previaErr } = await admin
     .from("giftcards")
-    .select("recipient_name, from_name, price_cents, notes, dedication")
+    .select("recipient_name, from_name, price_cents, discount_pct, notes, dedication")
     .eq("id", id)
     .maybeSingle()
   if (previaErr) {
@@ -225,6 +229,7 @@ export async function editarGiftcard(id: string, input: GiftcardInput): Promise<
       recipient_name: limpio(input.recipientName),
       from_name: limpio(input.fromName),
       price_cents: input.priceCents,
+      discount_pct: input.discountPct ?? null,
       notes: limpio(input.notes),
       dedication: limpio(input.dedication),
     })
