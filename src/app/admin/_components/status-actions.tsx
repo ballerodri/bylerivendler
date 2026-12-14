@@ -258,6 +258,7 @@ export default function StatusActions({
       const raw = descInput.trim()
       const pct = raw === "" ? 0 : parseFloat(raw)
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) { setError("Porcentaje inválido"); return }
+      if (!Number.isInteger(pct)) { setError("El porcentaje tiene que ser un número entero (sin coma)."); return }
       // Un 0% (o vacío) no es un descuento: se manda como "quitar".
       entrada = pct === 0 ? { modo: "ninguno" } : { modo: "porcentaje", pct, motivo }
     } else {
