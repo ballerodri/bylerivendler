@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { createClient as createAdminClient } from "@supabase/supabase-js"
 import { createClient as createSsrClient } from "@/lib/supabase/server"
-import { getStaffProfile, isStaffUser, requireAdmin } from "@/lib/staff"
+import { isStaffUser, requireAdmin } from "@/lib/staff"
 import { validarDescuento, baseDeLaCuenta, type EntradaDescuento } from "@/lib/servicios/descuento-turno"
 import { validatePayment, distributePayment } from "@/lib/servicios/payments"
 import { parseDob } from "@/lib/servicios/dob"
@@ -503,17 +503,16 @@ export async function registrarPago(
  * ¿Quien llama puede hacer descuentos? Admin y recepción sí; una profesional
  * sola, no. Mismo criterio que `quienLlama()` de giftcards/actions.ts.
  *
- * Es un solo lugar a propósito: `createAdminBooking` necesita el mismo chequeo
+ * Reusa `requireAdminStaff()` (una sola regla, fail-closed). Es un solo lugar a propósito: `createAdminBooking` necesita el mismo chequeo
  * y dos copias del mismo candado de permisos es un defecto.
  */
 async function puedeDescontar(): Promise<boolean> {
-  const ssr = await createSsrClient()
-  const {
-    data: { user },
-  } = await ssr.auth.getUser()
-  if (!user) return false
-  const perfil = await getStaffProfile(user.id)
-  return !!perfil && !perfil.isProfessionalOnly
+  try {
+    await requireAdminStaff()
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -526,7 +525,8 @@ async function puedeDescontar(): Promise<boolean> {
  */
 export async function aplicarDescuento(
   appointmentId: string,
-  entrada: EntradaDescuento
+  entrada: EntradaDescuento,
+  expectedTotalCents: number
 ): Promise<{ ok: boolean; error?: string }> {
   if (!(await puedeDescontar())) return { ok: false, error: "No tenés permiso para hacer descuentos." }
   const admin = adminClient()
@@ -540,7 +540,7 @@ export async function aplicarDescuento(
 
   // Factura viva: `limit(1)` + largo, NO `maybeSingle()` (tras anular hay dos
   // filas y `maybeSingle` devolvería null, abriendo la guarda).
-  const { data: vivas } = await admin
+  const { data: vivas, error: errVivas } = await admin
     .from("invoices")
     .select("id")
     .eq("appointment_id", appointmentId)
@@ -548,6 +548,8 @@ export async function aplicarDescuento(
     .eq("estado", "emitida")
     .eq("anulada", false)
     .limit(1)
+  // Fail-closed: si no pude mirar las facturas, no se toca el monto.
+  if (errVivas) return { ok: false, error: "No pude verificar si el turno ya tiene factura. Probá de nuevo." }
 
   const v = validarDescuento(entrada, {
     // Nunca el total ya rebajado como base: si hay descuento, la base es la lista.
@@ -570,7 +572,7 @@ export async function aplicarDescuento(
       discount_reason: v.valor.discountReason,
     })
     .eq("id", appointmentId)
-    .eq("total_cents", appt.total_cents as number)
+    .eq("total_cents", expectedTotalCents)
     .select("id")
   if (error) return { ok: false, error: error.message }
   if (!updated?.length)
