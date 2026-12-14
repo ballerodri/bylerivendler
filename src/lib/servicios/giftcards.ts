@@ -25,7 +25,7 @@
  * avisa, sólo muestra de más.
  */
 
-import { pesos, precioConDescuento } from "./descuentos"
+import { pesosTexto, precioConDescuento } from "./descuentos"
 
 // La regla de redondeo vive en `descuentos.ts`; se re-exporta para no cambiar la API pública.
 export { precioConDescuento } from "./descuentos"
@@ -118,9 +118,9 @@ export function textoPrecio(args: {
   discountPct: number | null
   listaCents: number | null
 }): string {
-  const final = pesos(args.priceCents)
+  const final = pesosTexto(args.priceCents)
   if (args.discountPct == null) return final
-  const sobre = args.listaCents != null ? ` sobre ${pesos(args.listaCents)}` : ""
+  const sobre = args.listaCents != null ? ` sobre ${pesosTexto(args.listaCents)}` : ""
   return `${args.discountPct}% off${sobre} → ${final}`
 }
 

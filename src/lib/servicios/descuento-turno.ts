@@ -9,7 +9,7 @@
  * módulo sólo calcula los cuatro valores de `appointments`; no escribe nada.
  */
 
-import { precioConDescuento, pesos } from "./descuentos"
+import { precioConDescuento, pesosTexto } from "./descuentos"
 
 export type ModoDescuento = "ninguno" | "porcentaje" | "precio-final"
 
@@ -39,6 +39,17 @@ export type DescuentoResuelto = {
   listCents: number | null
   discountPct: number | null
   discountReason: string | null
+}
+
+/**
+ * La base de la cuenta: el precio de LISTA del turno. Un turno que ya tiene
+ * descuento guarda su lista en `list_cents`; uno sin descuento vale su total.
+ * Existe para que el anti-objetivo 1 (aplicar un descuento sobre un total YA
+ * rebajado, que partiría el precio a la mitad en silencio y la factura detrás)
+ * esté probado acá y no dependa de que cada llamador se acuerde.
+ */
+export function baseDeLaCuenta(appt: { listCents: number | null; totalCents: number }): number {
+  return appt.listCents ?? appt.totalCents
 }
 
 type Resultado = { ok: true; valor: DescuentoResuelto } | { ok: false; error: string }
@@ -71,14 +82,14 @@ export function validarDescuento(entrada: EntradaDescuento, ctx: ContextoDescuen
       discountPct: pct,
       discountReason: motivo,
     }
-  } else {
+  } else if (entrada.modo === "precio-final") {
     const final = entrada.finalCents
     if (final == null || !Number.isInteger(final) || final < 0)
       return { ok: false, error: "El precio final no es válido." }
     if (final > ctx.listaCents)
       return {
         ok: false,
-        error: `El precio final no puede ser mayor al de lista (${pesos(ctx.listaCents)}).`,
+        error: `El precio final no puede ser mayor al de lista (${pesosTexto(ctx.listaCents)}).`,
       }
     valor = {
       totalCents: final,
@@ -86,6 +97,9 @@ export function validarDescuento(entrada: EntradaDescuento, ctx: ContextoDescuen
       discountPct: null,
       discountReason: motivo,
     }
+  } else {
+    // `modo` viene de un formulario: el tipo no garantiza nada en runtime.
+    return { ok: false, error: "No entendí qué tipo de descuento es." }
   }
 
   // Sólo se rechaza PONER un descuento en una sesión de pack: el precio del pack
@@ -100,7 +114,7 @@ export function validarDescuento(entrada: EntradaDescuento, ctx: ContextoDescuen
   if (valor.totalCents < ctx.paidCents)
     return {
       ok: false,
-      error: `Ya hay ${pesos(ctx.paidCents)} cobrados, y el nuevo precio (${pesos(valor.totalCents)}) queda por debajo.`,
+      error: `Ya hay ${pesosTexto(ctx.paidCents)} cobrados, y el nuevo precio (${pesosTexto(valor.totalCents)}) queda por debajo.`,
     }
 
   return { ok: true, valor }

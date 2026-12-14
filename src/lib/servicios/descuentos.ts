@@ -18,7 +18,7 @@ export function precioConDescuento(listaCents: number, descuentoPct: number): nu
 }
 
 /** Centavos como se dicen: "$70.000", y con coma sólo si hay centavos: "$15.500,50". */
-export function pesos(cents: number): string {
+export function pesosTexto(cents: number): string {
   const enteros = Math.floor(cents / 100)
   const resto = cents % 100
   const miles = String(enteros).replace(/\B(?=(\d{3})+(?!\d))/g, ".")

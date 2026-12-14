@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { validarDescuento, textoDescuento, type ContextoDescuento } from "./descuento-turno"
+import { validarDescuento, textoDescuento, baseDeLaCuenta, type ContextoDescuento } from "./descuento-turno"
 
 const base: ContextoDescuento = {
   listaCents: 9_000_000,
@@ -19,11 +19,16 @@ describe("validarDescuento", () => {
     expect(r).toEqual({ ok: true, valor: { totalCents: 3_000_000, listCents: 9_000_000, discountPct: null, discountReason: null } })
   })
 
-  // Review Focus 1: el anti-objetivo 1. La lista que entra es SIEMPRE la de lista.
-  it("editar un descuento que ya existe recalcula desde la lista, no desde el total rebajado", () => {
-    // El turno ya está en 6.300.000 con lista 9.000.000; ahora se le pone 50%.
-    const r = validarDescuento({ modo: "porcentaje", pct: 50 }, { ...base, listaCents: 9_000_000 })
-    expect(r.ok && r.valor.totalCents).toBe(4_500_000) // no 3.150.000
+  it("otro porcentaje sobre la misma lista da el total de ese porcentaje", () => {
+    const r = validarDescuento({ modo: "porcentaje", pct: 50 }, base)
+    expect(r.ok && r.valor.totalCents).toBe(4_500_000)
+  })
+
+  it("un modo que no existe se rechaza", () => {
+    for (const modo of ["porcentage", "precio_final", ""]) {
+      const r = validarDescuento({ modo: modo as never, finalCents: 3_000_000, pct: 30 }, base)
+      expect(r.ok).toBe(false)
+    }
   })
 
   // Review Focus 4
@@ -90,5 +95,20 @@ describe("textoDescuento", () => {
   })
   it("sin descuento no dice nada", () => {
     expect(textoDescuento({ listCents: null, discountPct: null }, fmt)).toBeNull()
+  })
+})
+
+describe("baseDeLaCuenta", () => {
+  it("un turno sin descuento parte de su total", () => {
+    expect(baseDeLaCuenta({ listCents: null, totalCents: 9_000_000 })).toBe(9_000_000)
+  })
+  // El anti-objetivo 1: nunca aplicar un descuento sobre un total ya rebajado.
+  it("un turno ya descontado parte de su lista, NO de su total rebajado", () => {
+    const base = baseDeLaCuenta({ listCents: 9_000_000, totalCents: 6_300_000 })
+    expect(base).toBe(9_000_000)
+    expect(base).not.toBe(6_300_000)
+  })
+  it("una lista de 0 es un valor, no una ausencia", () => {
+    expect(baseDeLaCuenta({ listCents: 0, totalCents: 500 })).toBe(0)
   })
 })
