@@ -256,7 +256,9 @@ export default function StatusActions({
     let entrada: Parameters<typeof aplicarDescuento>[1]
     if (descModo === "porcentaje") {
       const raw = descInput.trim()
-      const pct = raw === "" ? 0 : parseFloat(raw)
+      // Vacío no es "sin descuento": para quitarlo está el botón aparte.
+      if (raw === "") { setError("Escribí un porcentaje, o usá Quitar descuento"); return }
+      const pct = parseFloat(raw)
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) { setError("Porcentaje inválido"); return }
       if (!Number.isInteger(pct)) { setError("El porcentaje tiene que ser un número entero (sin coma)."); return }
       // Un 0% (o vacío) no es un descuento: se manda como "quitar".
