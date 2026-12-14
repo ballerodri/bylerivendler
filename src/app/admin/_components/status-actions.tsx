@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useTransition, type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { precioConDescuento } from "@/lib/servicios/descuentos"
 import { updateAppointmentStatus, deleteAppointment, registrarPago, reasignarProfesional, aplicarDescuento } from "../actions"
 
 const NEXT_ACTIONS: Record<string, { status: string; label: string; variant?: string }[]> = {
@@ -348,7 +349,7 @@ export default function StatusActions({
     let quedaCents: number | null = null
     if (Number.isFinite(num) && num >= 0) {
       quedaCents = descModo === "porcentaje"
-        ? Math.round(baseCents * (1 - Math.min(num, 100) / 100))
+        ? precioConDescuento(baseCents, num)
         : Math.round(num * 100)
     }
     return (
@@ -373,7 +374,7 @@ export default function StatusActions({
           type="number"
           min="0"
           max={descModo === "porcentaje" ? "100" : undefined}
-          step="any"
+          step={descModo === "porcentaje" ? "1" : "any"}
           value={descInput}
           onChange={(e) => setDescInput(e.target.value)}
           className="adm-input"
