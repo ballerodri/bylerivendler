@@ -59,6 +59,14 @@ profesional de Estadísticas (con su reparto salón/profesional, `parteDelSalon`
 y el asistente de ChatGPT, que es de sólo lectura. Los dos quedan correctos sin
 cambiar una línea.
 
+> **Precisión (13-dic, la encontró la revisión final).** "Correctos" vale para
+> los **números**, no para el texto del asistente: su detector de canjes es
+> `total_cents === 0` con patas en más de 0, que es justo lo que cumple un
+> turno regalado al 100 %, así que lo cuenta como "canjeado con puntos". Y un
+> descuento parcial le produce la diferencia entre lo cobrado y el precio de
+> lista sin ninguna línea que la explique. No se arregla acá (es sólo lectura y
+> todavía no está conectado), pero queda anotado.
+
 **Los dos números van a dejar de coincidir, y está bien.** El ingreso del mes
 (suma de totales) va a dar menos que la suma de lo que ganaron las
 profesionales, y la diferencia es exactamente lo que el salón regaló. Que nadie
@@ -198,9 +206,18 @@ datos, como el resto del proyecto.
 7. **Quitar el descuento** devuelve `total_cents` a `list_cents` y deja las tres
    columnas en null.
 8. **Al cargar el turno, el descuento se escribe adentro de
-   `createAdminBooking`**, no después como el cobro. El mail de confirmación a
-   la clienta sale desde adentro de esa misma función: si el descuento se
-   aplicara después, el mail saldría con el precio de lista.
+   `createAdminBooking`**, no después como el cobro: va en el mismo `insert`
+   que el resto del turno, así que o quedan los cuatro valores o no queda
+   ninguno. Aplicarlo después, como se aplica el cobro, dejaría una ventana en
+   la que el turno existe con el precio de lista, y un fallo en el segundo paso
+   dejaría un turno sin el descuento que la usuaria ya confirmó.
+
+   > **Corrección (13-dic, la encontró la revisión final).** La primera versión
+   > de esta sección justificaba lo anterior diciendo que el mail de
+   > confirmación sale desde adentro de esa función y saldría con el precio de
+   > lista. **Era falso:** `src/lib/email/confirm-purchase.ts` no lleva ningún
+   > precio. La conclusión no cambia, pero la razón sí, y queda escrita porque
+   > es lo único que frena a alguien de "simplificar" esto más adelante.
 
 ## 11. Dónde se ve
 

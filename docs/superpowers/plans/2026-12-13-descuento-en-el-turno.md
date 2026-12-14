@@ -84,12 +84,14 @@ git commit -m "chore(db): list_cents, discount_pct y discount_reason en appointm
 - Modify: `src/lib/servicios/giftcards.ts:113-117` (saca `precioConDescuento` y lo re-exporta desde `./descuentos`)
 
 **Interfaces:**
-- Consumes: `precioConDescuento(listaCents: number, descuentoPct: number): number`, hoy en `giftcards.ts:113`. Su regla es `Math.floor((lista * (100 - pct) + 50) / 100)`, con `pct` acotado a 0–100 y `lista` a ≥ 0.
+- Consumes: `precioConDescuento(listaCents: number, descuentoPct: number): number`, hoy en `giftcards.ts:113`. Su regla es `Math.floor((lista * (100 - pct) + 50) / 100)`, con `pct` acotado a 0–100 y `lista` a ≥ 0. Y la función privada `dinero(cents)` de `giftcards.ts:120-125`, que ya pasa centavos a "$90.000".
 - Produces:
 
 ```ts
 // src/lib/servicios/descuentos.ts
 export function precioConDescuento(listaCents: number, descuentoPct: number): number
+/** Centavos a pesos como se dicen: "$90.000", con coma sólo si hay centavos. */
+export function pesos(cents: number): string
 
 // src/lib/servicios/descuento-turno.ts
 export type ModoDescuento = "ninguno" | "porcentaje" | "precio-final"
@@ -234,7 +236,11 @@ Expected: FAIL, "Cannot find module './descuento-turno'".
 
 - [ ] **Step 3: Crear `descuentos.ts` y hacer que `giftcards.ts` lo use**
 
-Mover `precioConDescuento` (con su comentario) de `giftcards.ts:113-117` a `src/lib/servicios/descuentos.ts`. En `giftcards.ts`, importarlo de `./descuentos` y **re-exportarlo** (`export { precioConDescuento } from "./descuentos"`), para que su API pública y sus 64 tests sigan igual. **Una sola copia de la regla de redondeo en todo el proyecto.**
+Mover a `src/lib/servicios/descuentos.ts`, con sus comentarios:
+- `precioConDescuento` de `giftcards.ts:113-117`. En `giftcards.ts`, importarlo de `./descuentos` y **re-exportarlo** (`export { precioConDescuento } from "./descuentos"`), para que su API pública y sus 64 tests sigan igual.
+- la función privada `dinero(cents)` de `giftcards.ts:120-125`, renombrada a `pesos` y exportada. `giftcards.ts` la importa de `./descuentos` para su `textoPrecio`.
+
+**Una sola copia de la regla de redondeo y una sola del formato de plata en toda la capa pura.** `validarDescuento` usa `pesos()` para poner el monto en sus mensajes de error; en pantalla el número lo sigue formateando `fmtPrice`, que es lo que usa el resto del panel (de ahí que `textoDescuento` reciba el formateador en vez de elegirlo).
 
 - [ ] **Step 4: Implementar `descuento-turno.ts`**
 
@@ -282,6 +288,8 @@ Una sola acción para poner, editar y quitar: quitar es `{ modo: "ninguno" }`.
 En orden:
 
 1. **El rol.** Admin y recepción, no una profesional sola (spec §10.1). `requireStaff()` no alcanza: usar el mismo criterio que `quienLlama()` en `src/app/admin/giftcards/actions.ts:58` — `getStaffProfile(user.id)` (de `@/lib/staff`) y rechazar si `!perfil || perfil.isProfessionalOnly`. Mensaje: "No tenés permiso para hacer descuentos."
+
+   **Esto va en una función auxiliar de este mismo archivo** (`async function puedeDescontar(): Promise<boolean>`), porque la Tarea 5 necesita el mismo chequeo en `createAdminBooking` y dos copias del mismo candado de permisos es un defecto.
 2. **Leer el turno:** `total_cents, paid_cents, list_cents, pack_purchase_id, combo_purchase_id`. Sin turno → "Turno no encontrado."
 3. **Factura viva:** mismo chequeo que `facturacion/actions.ts:120-132` — `invoices` con `appointment_id` = este, `cbte_tipo = 11`, `estado = "emitida"`, `anulada = false`, con `.limit(1)` y mirando el largo del array (**no** `maybeSingle()`: tras anular hay dos filas y `maybeSingle` devolvería null, abriendo la guarda).
 4. **Armar el contexto:** `listaCents: appt.list_cents ?? appt.total_cents` — **esto es la defensa del anti-objetivo 1**, el turno ya rebajado nunca es la base de la cuenta.
@@ -316,8 +324,8 @@ git commit -m "feat(descuento): aplicar, editar y quitar el descuento de un turn
 - Modify: `src/app/admin/_components/status-actions.tsx` (props en `:136-155`, estado en `:157-165`, el menú ⋯ y el panel de cobro)
 
 **Interfaces:**
-- Consumes: `aplicarDescuento` (Tarea 3); `textoDescuento` (Tarea 2).
-- Produces: dos props nuevas en `StatusActions`, que las dos pantallas de la Tarea 6 le pasan:
+- Consumes: `aplicarDescuento` (Tarea 3). El precio de lista en el panel se formatea con `fmtPrice`, que este archivo ya importa — `textoDescuento` es de la Tarea 6, acá no se usa.
+- Produces: tres props nuevas en `StatusActions`, que las dos pantallas de la Tarea 6 le pasan:
 
 ```ts
 listCents?: number | null
@@ -367,7 +375,7 @@ El descuento se resuelve **adentro** de `createAdminBooking`, antes del insert (
 
 Después de calcular `totalCents` (`:1721`) y antes del insert (`:1780`):
 
-1. Si `input.discount` viene y su modo no es `"ninguno"`, chequear el rol como en la Tarea 3 (una profesional sola no puede): si no pasa, cortar con el mismo mensaje. `createAdminBooking` usa `requireStaff()`, que deja pasar a cualquiera del equipo.
+1. Si `input.discount` viene y su modo no es `"ninguno"`, chequear el rol con la función auxiliar `puedeDescontar()` que dejó la Tarea 3 en este mismo archivo — **no escribir el chequeo de nuevo**. Si no pasa, cortar con el mismo mensaje. (`createAdminBooking` usa `requireStaff()`, que deja pasar a cualquiera del equipo.)
 2. Llamar a `validarDescuento(input.discount, { listaCents: totalCents, paidCents: 0, esDePackOPrograma: false, tieneFacturaViva: false })`.
 3. Escribir en el insert `total_cents: valor.totalCents`, `list_cents: valor.listCents`, `discount_pct: valor.discountPct`, `discount_reason: valor.discountReason`, y calcular `deposit_cents` sobre el total **ya rebajado**.
 

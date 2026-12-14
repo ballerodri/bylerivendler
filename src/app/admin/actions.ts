@@ -5,6 +5,7 @@ import { z } from "zod"
 import { createClient as createAdminClient } from "@supabase/supabase-js"
 import { createClient as createSsrClient } from "@/lib/supabase/server"
 import { isStaffUser, requireAdmin } from "@/lib/staff"
+import { validarDescuento, baseDeLaCuenta, type EntradaDescuento } from "@/lib/servicios/descuento-turno"
 import { validatePayment, distributePayment } from "@/lib/servicios/payments"
 import { parseDob } from "@/lib/servicios/dob"
 import { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } from "@/lib/google-calendar"
@@ -495,6 +496,90 @@ export async function registrarPago(
   revalidatePath("/admin")
   revalidatePath("/admin/turnos")
   revalidatePath("/admin/clientas")
+  return { ok: true }
+}
+
+/**
+ * ¿Quien llama puede hacer descuentos? Admin y recepción sí; una profesional
+ * sola, no. Mismo criterio que `quienLlama()` de giftcards/actions.ts.
+ *
+ * Reusa `requireAdminStaff()` (una sola regla, fail-closed). Es un solo lugar a propósito: `createAdminBooking` necesita el mismo chequeo
+ * y dos copias del mismo candado de permisos es un defecto.
+ */
+async function puedeDescontar(): Promise<boolean> {
+  try {
+    await requireAdminStaff()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Pone, edita o quita el descuento de un turno ya cargado. Quitar es
+ * `{ modo: "ninguno" }`. Las reglas viven en `validarDescuento`; acá sólo se
+ * arma un contexto honesto y se escribe.
+ *
+ * NO toca `appointment_services.price_cents` (la comisión sigue sobre la
+ * lista) ni `deposit_cents`.
+ */
+export async function aplicarDescuento(
+  appointmentId: string,
+  entrada: EntradaDescuento,
+  expectedTotalCents: number
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(await puedeDescontar())) return { ok: false, error: "No tenés permiso para hacer descuentos." }
+  const admin = adminClient()
+
+  const { data: appt } = await admin
+    .from("appointments")
+    .select("total_cents, paid_cents, list_cents, pack_purchase_id, combo_purchase_id")
+    .eq("id", appointmentId)
+    .maybeSingle()
+  if (!appt) return { ok: false, error: "Turno no encontrado." }
+
+  // Factura viva: `limit(1)` + largo, NO `maybeSingle()` (tras anular hay dos
+  // filas y `maybeSingle` devolvería null, abriendo la guarda).
+  const { data: vivas, error: errVivas } = await admin
+    .from("invoices")
+    .select("id")
+    .eq("appointment_id", appointmentId)
+    .eq("cbte_tipo", 11)
+    .eq("estado", "emitida")
+    .eq("anulada", false)
+    .limit(1)
+  // Fail-closed: si no pude mirar las facturas, no se toca el monto.
+  if (errVivas) return { ok: false, error: "No pude verificar si el turno ya tiene factura. Probá de nuevo." }
+
+  const v = validarDescuento(entrada, {
+    // Nunca el total ya rebajado como base: si hay descuento, la base es la lista.
+    listaCents: baseDeLaCuenta({
+      listCents: appt.list_cents as number | null,
+      totalCents: appt.total_cents as number,
+    }),
+    paidCents: (appt.paid_cents as number | null) ?? 0,
+    esDePackOPrograma: !!appt.pack_purchase_id || !!appt.combo_purchase_id,
+    tieneFacturaViva: !!vivas && vivas.length > 0,
+  })
+  if (!v.ok) return { ok: false, error: v.error }
+
+  const { data: updated, error } = await admin
+    .from("appointments")
+    .update({
+      total_cents: v.valor.totalCents,
+      list_cents: v.valor.listCents,
+      discount_pct: v.valor.discountPct,
+      discount_reason: v.valor.discountReason,
+    })
+    .eq("id", appointmentId)
+    .eq("total_cents", expectedTotalCents)
+    .select("id")
+  if (error) return { ok: false, error: error.message }
+  if (!updated?.length)
+    return { ok: false, error: "El turno cambió mientras lo editabas. Volvé a intentar." }
+
+  revalidatePath("/admin")
+  revalidatePath("/admin/turnos")
   return { ok: true }
 }
 
@@ -1675,6 +1760,8 @@ export type AdminBookingInput = {
   startsAt: string
   notes?: string
   zoneSelections?: Record<string, string[]>
+  /** Descuento sobre el total de lista. Se valida acá: el tipo no garantiza nada en runtime. */
+  discount?: EntradaDescuento
 }
 
 export async function createAdminBooking(
@@ -1721,6 +1808,21 @@ export async function createAdminBooking(
   const totalCents = services.reduce((a, s) => a + computed[s.id].priceCents, 0)
   const startsAt = new Date(input.startsAt)
   const endsAt = new Date(startsAt.getTime() + totalDuration * 60_000)
+
+  // El descuento se resuelve ACÁ, antes del insert: el mail de confirmación a la
+  // clienta sale desde esta misma función y tiene que mostrar el precio final.
+  // Las patas (`appointment_services`) siguen con el precio de lista.
+  const entradaDescuento: EntradaDescuento = input.discount ?? { modo: "ninguno" }
+  if (entradaDescuento.modo !== "ninguno" && !(await puedeDescontar()))
+    return { ok: false, error: "No tenés permiso para hacer descuentos." }
+  const desc = validarDescuento(entradaDescuento, {
+    listaCents: totalCents,
+    paidCents: 0,
+    esDePackOPrograma: false,
+    tieneFacturaViva: false,
+  })
+  if (!desc.ok) return { ok: false, error: desc.error }
+  const totalFinalCents = desc.valor.totalCents
 
   // 2) Find or create client
   let clientId: string
@@ -1785,8 +1887,11 @@ export async function createAdminBooking(
       starts_at: startsAt.toISOString(),
       ends_at: endsAt.toISOString(),
       duration_min: totalDuration,
-      total_cents: totalCents,
-      deposit_cents: Math.round(totalCents * 0.3),
+      total_cents: totalFinalCents,
+      list_cents: desc.valor.listCents,
+      discount_pct: desc.valor.discountPct,
+      discount_reason: desc.valor.discountReason,
+      deposit_cents: Math.round(totalFinalCents * 0.3),
       deposit_paid: true,
       status: "confirmed",
       source: "admin",
@@ -1894,7 +1999,7 @@ export async function createAdminBooking(
     servicesNames: services.map((s) => s.name),
     startsAt,
     durationMin: totalDuration,
-    totalCents,
+    totalCents: totalFinalCents,
     assignedStaffIds: [mainStaffId, ...Object.values(input.resolvedStaff ?? {})],
     excludeEmail: creator.email,
   })

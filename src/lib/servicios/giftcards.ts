@@ -25,6 +25,11 @@
  * avisa, sólo muestra de más.
  */
 
+import { pesosTexto, precioConDescuento } from "./descuentos"
+
+// La regla de redondeo vive en `descuentos.ts`; se re-exporta para no cambiar la API pública.
+export { precioConDescuento } from "./descuentos"
+
 export type EstadoGiftcard = "sin-usar" | "a-medias" | "usada" | "anulada"
 
 export const ETIQUETA_ESTADO: Record<EstadoGiftcard, string> = {
@@ -104,27 +109,6 @@ export function precioSugerido(preciosCents: (number | null)[]): number {
 }
 
 /**
- * Lo que queda después de aplicar un descuento, en centavos ENTEROS (la columna
- * `price_cents` es un int). La mitad exacta sube: 0,5 centavo pasa a 1. Todo
- * es aritmética de enteros, sin decimales intermedios que redondeen distinto.
- * Un porcentaje fuera de 0 a 100 se acota: nunca devuelve más que la lista ni
- * menos que 0.
- */
-export function precioConDescuento(listaCents: number, descuentoPct: number): number {
-  const pct = Math.min(100, Math.max(0, descuentoPct))
-  const lista = Math.max(0, Math.round(listaCents))
-  return Math.floor((lista * (100 - pct) + 50) / 100)
-}
-
-/** Centavos como se dicen: "$70.000", y con coma sólo si hay centavos: "$15.500,50". */
-function dinero(cents: number): string {
-  const pesos = Math.floor(cents / 100)
-  const resto = cents % 100
-  const miles = String(pesos).replace(/\B(?=(\d{3})+(?!\d))/g, ".")
-  return "$" + miles + (resto ? "," + String(resto).padStart(2, "0") : "")
-}
-
-/**
  * Cómo se cargó el precio, para la ficha. Con porcentaje: "30% off sobre
  * $100.000 → $70.000"; si no hay una lista confiable se omite el "sobre", en
  * vez de inventarla. Sin porcentaje: sólo el monto.
@@ -134,9 +118,9 @@ export function textoPrecio(args: {
   discountPct: number | null
   listaCents: number | null
 }): string {
-  const final = dinero(args.priceCents)
+  const final = pesosTexto(args.priceCents)
   if (args.discountPct == null) return final
-  const sobre = args.listaCents != null ? ` sobre ${dinero(args.listaCents)}` : ""
+  const sobre = args.listaCents != null ? ` sobre ${pesosTexto(args.listaCents)}` : ""
   return `${args.discountPct}% off${sobre} → ${final}`
 }
 

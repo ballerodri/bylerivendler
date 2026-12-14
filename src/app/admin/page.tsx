@@ -4,6 +4,7 @@ import { createClient as createSsrClient } from "@/lib/supabase/server"
 import { getStaffProfile } from "@/lib/staff"
 import StatusActions from "./_components/status-actions"
 import PaidBadge from "./_components/paid-badge"
+import { textoDescuento } from "@/lib/servicios/descuento-turno"
 import { fmtPrice } from "../reserva/data"
 import { fetchStaffServices } from "../reserva/queries"
 import { unbookableServiceIds } from "@/lib/servicios/staff-services"
@@ -23,6 +24,10 @@ type ApptRow = {
   duration_min: number
   total_cents: number
   paid_cents: number
+  list_cents: number | null
+  discount_pct: number | null
+  discount_reason: string | null
+  combo_purchase_id: string | null
   pack_purchase_id: string | null
   client: { id: string; first_name: string; last_name: string; phone: string | null } | null
   appointment_services: { service: { name: string } | null; staff: { full_name: string } | null }[]
@@ -63,6 +68,7 @@ export default async function AdminTodayPage() {
     .from("appointments")
     .select(`
       id, starts_at, ends_at, status, duration_min, total_cents, paid_cents, pack_purchase_id,
+      list_cents, discount_pct, discount_reason, combo_purchase_id,
       client:clients(id, first_name, last_name, phone),
       appointment_services(service:services(name), staff:staff(full_name))
     `)
@@ -185,6 +191,12 @@ export default async function AdminTodayPage() {
                     {!staffProfile?.isProfessionalOnly && pros && ` · ${pros}`}
                     {" · "}{a.duration_min} min · {fmtPrice(a.total_cents / 100)}
                     <PaidBadge paidCents={a.paid_cents} totalCents={a.total_cents} status={a.status} />
+                    {(() => {
+                      const lista = textoDescuento({ listCents: a.list_cents, discountPct: a.discount_pct }, (c) => fmtPrice(c / 100))
+                      return lista ? (
+                        <div style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 2 }}>{lista}</div>
+                      ) : null
+                    })()}
                   </div>
                 </div>
                 <div>
@@ -210,6 +222,11 @@ export default async function AdminTodayPage() {
                     currentStatus={a.status}
                     startedByTime={haComenzado(a.status, a.starts_at, nowMs)}
                     totalCents={a.total_cents}
+                    listCents={a.list_cents}
+                    discountPct={a.discount_pct}
+                    discountReason={a.discount_reason}
+                    puedeDescontar={!staffProfile?.isProfessionalOnly}
+                    comboLinked={!!a.combo_purchase_id}
                     paidCents={a.paid_cents}
                     packLinked={!!a.pack_purchase_id}
                   />

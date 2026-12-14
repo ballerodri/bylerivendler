@@ -2,7 +2,8 @@
 
 import { useState, useRef, useEffect, useTransition, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { updateAppointmentStatus, deleteAppointment, registrarPago, reasignarProfesional } from "../actions"
+import { precioConDescuento } from "@/lib/servicios/descuentos"
+import { updateAppointmentStatus, deleteAppointment, registrarPago, reasignarProfesional, aplicarDescuento } from "../actions"
 
 const NEXT_ACTIONS: Record<string, { status: string; label: string; variant?: string }[]> = {
   pending: [
@@ -130,6 +131,11 @@ export default function StatusActions({
   paidCents,
   matchingPacks = [],
   packLinked = false,
+  comboLinked = false,
+  listCents = null,
+  discountPct = null,
+  discountReason = null,
+  puedeDescontar = true,
   professionals,
   services,
   hideConfirmButton = false,
@@ -145,6 +151,19 @@ export default function StatusActions({
   paidCents: number
   matchingPacks?: { id: string; label: string }[]
   packLinked?: boolean
+  /** Sesión de un programa (combo): no admite descuento, igual que las de pack. */
+  comboLinked?: boolean
+  /** Precio de lista del turno; solo viene cargado si tiene descuento. */
+  listCents?: number | null
+  /** Porcentaje de descuento, si se cargó como porcentaje. */
+  discountPct?: number | null
+  /** Motivo interno guardado del descuento; se precarga al editarlo para que
+   *  corregir el número no lo borre. */
+  discountReason?: string | null
+  /** Si el usuario puede hacer descuentos (admin/recepción). Por defecto sí:
+   *  omitirlo no esconde la función a la dueña; el servidor igual rechaza a
+   *  una profesional. Las pantallas lo pasan siempre. */
+  puedeDescontar?: boolean
   professionals?: { id: string; full_name: string }[]
   services?: { serviceId: string; serviceName: string; staffId: string | null; staffName: string | null }[]
   /** En la agenda agrupada por compra, el "Confirmar" por turno se esconde:
@@ -162,6 +181,10 @@ export default function StatusActions({
   const [undoTo, setUndoTo] = useState<number | null>(null)
   const [clearConfirm, setClearConfirm] = useState(false)
   const [reassignOpen, setReassignOpen] = useState(false)
+  const [descuentoOpen, setDescuentoOpen] = useState(false)
+  const [descModo, setDescModo] = useState<"porcentaje" | "precio-final">("porcentaje")
+  const [descInput, setDescInput] = useState("")
+  const [descMotivo, setDescMotivo] = useState("")
 
   const change = (status: string, packPurchaseId?: string) => {
     setError(null)
@@ -206,6 +229,70 @@ export default function StatusActions({
     startTransition(async () => {
       const r = await registrarPago(appointmentId, restore, paidCents)
       if (r.ok) setUndoTo(null)
+      else setError(r.error ?? "Error")
+    })
+  }
+
+  // La base del descuento es el precio de lista: list_cents si ya tiene
+  // descuento, si no el total actual.
+  const baseCents = listCents ?? totalCents
+  const tieneDescuento = listCents != null
+  // Pack o programa: el descuento ya no se puede fijar, solo quitar.
+  const descuentoBloqueado = packLinked || comboLinked
+
+  const abrirDescuento = () => {
+    setError(null)
+    if (discountPct != null) {
+      setDescModo("porcentaje")
+      setDescInput(String(discountPct))
+    } else if (tieneDescuento) {
+      setDescModo("precio-final")
+      setDescInput(String(totalCents / 100))
+    } else {
+      setDescModo("porcentaje")
+      setDescInput("")
+    }
+    setDescMotivo(discountReason ?? "")
+    setDescuentoOpen(true)
+  }
+
+  const closeDescuento = () => {
+    setDescuentoOpen(false)
+    setError(null)
+  }
+
+  const saveDescuento = () => {
+    setError(null)
+    const motivo = descMotivo.trim() || null
+    let entrada: Parameters<typeof aplicarDescuento>[1]
+    if (descModo === "porcentaje") {
+      const raw = descInput.trim()
+      // Vacío no es "sin descuento": para quitarlo está el botón aparte.
+      if (raw === "") { setError("Escribí un porcentaje, o usá Quitar descuento"); return }
+      const pct = parseFloat(raw)
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) { setError("Porcentaje inválido"); return }
+      if (!Number.isInteger(pct)) { setError("El porcentaje tiene que ser un número entero (sin coma)."); return }
+      // Un 0% (o vacío) no es un descuento: se manda como "quitar".
+      entrada = pct === 0 ? { modo: "ninguno" } : { modo: "porcentaje", pct, motivo }
+    } else {
+      const finalCents = parsePesosToCents(descInput)
+      if (finalCents === null) { setError("Monto inválido"); return }
+      if (finalCents > baseCents) { setError(`No puede ser más que el precio de lista (${peso(baseCents)})`); return }
+      // Un precio igual al de lista tampoco es un descuento.
+      entrada = finalCents === baseCents ? { modo: "ninguno" } : { modo: "precio-final", finalCents, motivo }
+    }
+    startTransition(async () => {
+      const r = await aplicarDescuento(appointmentId, entrada, totalCents)
+      if (r.ok) setDescuentoOpen(false)
+      else setError(r.error ?? "Error")
+    })
+  }
+
+  const quitarDescuento = () => {
+    setError(null)
+    startTransition(async () => {
+      const r = await aplicarDescuento(appointmentId, { modo: "ninguno" }, totalCents)
+      if (r.ok) setDescuentoOpen(false)
       else setError(r.error ?? "Error")
     })
   }
@@ -264,6 +351,86 @@ export default function StatusActions({
         ))}
         <button className="adm-btn" disabled={pending} onClick={() => change("completed")}>Sin pack</button>
         <button className="adm-btn" onClick={() => setChoosingPack(false)}>Volver</button>
+        {error && <span style={{ fontSize: 10, color: "#8c463c" }}>{error}</span>}
+      </>
+    )
+  }
+
+  if (descuentoOpen) {
+    const num = descModo === "porcentaje"
+      ? (descInput.trim() === "" ? 0 : parseFloat(descInput))
+      : (parsePesosToCents(descInput) ?? NaN) / 100
+    let quedaCents: number | null = null
+    if (Number.isFinite(num) && num >= 0) {
+      quedaCents = descModo === "porcentaje"
+        ? precioConDescuento(baseCents, num)
+        : Math.round(num * 100)
+    }
+    if (descuentoBloqueado) {
+      // Turno de pack o programa con un descuento heredado: solo se puede quitar.
+      return (
+        <>
+          <span style={{ fontSize: 12, color: "var(--ink-mute)", whiteSpace: "nowrap" }}>
+            Precio de lista: {peso(baseCents)}. Este turno es de un {packLinked ? "pack" : "programa"}: el descuento solo se puede quitar.
+          </span>
+          <button type="button" className="adm-btn adm-btn--ghost" disabled={pending} onClick={quitarDescuento}>
+            Quitar descuento
+          </button>
+          <button className="adm-btn" onClick={closeDescuento}>Cancelar</button>
+          {error && <span style={{ fontSize: 10, color: "#8c463c" }}>{error}</span>}
+        </>
+      )
+    }
+    return (
+      <>
+        <span style={{ fontSize: 12, color: "var(--ink-mute)", whiteSpace: "nowrap" }}>
+          Precio de lista: {peso(baseCents)}
+        </span>
+        <select
+          className="adm-select"
+          style={{ fontSize: 12, minHeight: 30, padding: "4px 8px" }}
+          value={descModo}
+          disabled={pending}
+          onChange={(e) => { setDescModo(e.target.value as "porcentaje" | "precio-final"); setDescInput("") }}
+        >
+          <option value="porcentaje">Porcentaje de descuento</option>
+          <option value="precio-final">Precio final</option>
+        </select>
+        <span style={{ fontSize: 12, color: "var(--ink-mute)", whiteSpace: "nowrap" }}>
+          {descModo === "porcentaje" ? "% off" : "$"}
+        </span>
+        <input
+          type="number"
+          min="0"
+          max={descModo === "porcentaje" ? "100" : undefined}
+          step={descModo === "porcentaje" ? "1" : "any"}
+          value={descInput}
+          onChange={(e) => setDescInput(e.target.value)}
+          className="adm-input"
+          style={{ width: 100, fontSize: 13, textAlign: "right" }}
+          autoFocus
+        />
+        <input
+          type="text"
+          value={descMotivo}
+          onChange={(e) => setDescMotivo(e.target.value)}
+          placeholder="Motivo (opcional)"
+          maxLength={120}
+          className="adm-input"
+          style={{ width: 160, fontSize: 13 }}
+        />
+        {quedaCents !== null && (
+          <span style={{ fontSize: 11, color: "var(--ink-mute)", whiteSpace: "nowrap" }}>
+            Va a quedar: {peso(quedaCents)}
+          </span>
+        )}
+        <button className="adm-btn adm-btn--primary" disabled={pending} onClick={saveDescuento}>Guardar</button>
+        <button className="adm-btn" onClick={closeDescuento}>Cancelar</button>
+        {tieneDescuento && (
+          <button type="button" className="adm-btn adm-btn--ghost" disabled={pending} onClick={quitarDescuento}>
+            Quitar descuento
+          </button>
+        )}
         {error && <span style={{ fontSize: 10, color: "#8c463c" }}>{error}</span>}
       </>
     )
@@ -372,9 +539,14 @@ export default function StatusActions({
   }
 
   const canReassign = !!services && services.length > 0
+  // Una sesión de pack o de programa no admite descuento (el servidor igual lo
+  // rechaza; se esconde para no ofrecer algo que va a fallar).
+  // Excepción: si ya tiene descuento, la entrada queda para poder QUITARLO
+  // (p. ej. se vinculó a un pack al completar y conservó el descuento).
+  const canDescontar = puedeDescontar && ((!descuentoBloqueado && baseCents > 0) || tieneDescuento)
 
   // Cantidad de ítems del menú (para decidir si abre hacia arriba).
-  const menuCount = secondaryActions.length + (canReschedule ? 1 : 0) + (totalCents > 0 ? 1 : 0) + (canReassign ? 1 : 0) + 1 // +Eliminar
+  const menuCount = secondaryActions.length + (canReschedule ? 1 : 0) + (totalCents > 0 ? 1 : 0) + (canDescontar ? 1 : 0) + (canReassign ? 1 : 0) + 1 // +Eliminar
 
   return (
     <>
@@ -387,7 +559,9 @@ export default function StatusActions({
           // Un turno en $0 puede ser una sesión de un pack (ya cubierta por su
           // factura) o un canje con puntos del Programa Cerca. No confundirlos.
           <span style={{ fontSize: 12, color: "var(--ink-mute)" }}>
-            {packLinked ? "Cubierta por la factura del pack" : "Turno en $0 — no se factura"}
+            {listCents != null
+              ? "Regalado — no se factura"
+              : packLinked ? "Cubierta por la factura del pack" : "Turno en $0 — no se factura"}
           </span>
         )
       ) : primaryAction && !(hideConfirmButton && primaryAction.status === "confirmed") ? (
@@ -430,6 +604,16 @@ export default function StatusActions({
             onClick={() => { setPayInput(""); setClearConfirm(false); setPayingOpen(true) }}
           >
             Registrar pago
+          </button>
+        )}
+        {canDescontar && (
+          <button
+            type="button"
+            role="menuitem"
+            disabled={pending}
+            onClick={abrirDescuento}
+          >
+            Descuento
           </button>
         )}
         {canReassign && (
