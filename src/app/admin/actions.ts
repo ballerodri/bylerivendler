@@ -1760,6 +1760,8 @@ export type AdminBookingInput = {
   startsAt: string
   notes?: string
   zoneSelections?: Record<string, string[]>
+  /** Descuento sobre el total de lista. Se valida acá: el tipo no garantiza nada en runtime. */
+  discount?: EntradaDescuento
 }
 
 export async function createAdminBooking(
@@ -1806,6 +1808,21 @@ export async function createAdminBooking(
   const totalCents = services.reduce((a, s) => a + computed[s.id].priceCents, 0)
   const startsAt = new Date(input.startsAt)
   const endsAt = new Date(startsAt.getTime() + totalDuration * 60_000)
+
+  // El descuento se resuelve ACÁ, antes del insert: el mail de confirmación a la
+  // clienta sale desde esta misma función y tiene que mostrar el precio final.
+  // Las patas (`appointment_services`) siguen con el precio de lista.
+  const entradaDescuento: EntradaDescuento = input.discount ?? { modo: "ninguno" }
+  if (entradaDescuento.modo !== "ninguno" && !(await puedeDescontar()))
+    return { ok: false, error: "No tenés permiso para hacer descuentos." }
+  const desc = validarDescuento(entradaDescuento, {
+    listaCents: totalCents,
+    paidCents: 0,
+    esDePackOPrograma: false,
+    tieneFacturaViva: false,
+  })
+  if (!desc.ok) return { ok: false, error: desc.error }
+  const totalFinalCents = desc.valor.totalCents
 
   // 2) Find or create client
   let clientId: string
@@ -1870,8 +1887,11 @@ export async function createAdminBooking(
       starts_at: startsAt.toISOString(),
       ends_at: endsAt.toISOString(),
       duration_min: totalDuration,
-      total_cents: totalCents,
-      deposit_cents: Math.round(totalCents * 0.3),
+      total_cents: totalFinalCents,
+      list_cents: desc.valor.listCents,
+      discount_pct: desc.valor.discountPct,
+      discount_reason: desc.valor.discountReason,
+      deposit_cents: Math.round(totalFinalCents * 0.3),
       deposit_paid: true,
       status: "confirmed",
       source: "admin",
@@ -1979,7 +1999,7 @@ export async function createAdminBooking(
     servicesNames: services.map((s) => s.name),
     startsAt,
     durationMin: totalDuration,
-    totalCents,
+    totalCents: totalFinalCents,
     assignedStaffIds: [mainStaffId, ...Object.values(input.resolvedStaff ?? {})],
     excludeEmail: creator.email,
   })

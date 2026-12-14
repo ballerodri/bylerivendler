@@ -7,6 +7,8 @@ import { createBooking, fetchSequentialAvailability, type SlotResult } from "@/a
 import PackSessionPicker from "@/app/reserva/_components/pack-session-picker"
 import { fmtPrice, slotToUtcMs, type BusinessHour } from "@/app/reserva/data"
 import { minStartForNextSession } from "@/lib/servicios/pack-sessions"
+import { precioConDescuento } from "@/lib/servicios/descuentos"
+import type { EntradaDescuento } from "@/lib/servicios/descuento-turno"
 import { overlappingBlock, type BlockedInterval } from "@/lib/servicios/slot-overlap"
 import { esEmailPlaceholder, emailParaMostrar } from "@/lib/servicios/email-placeholder"
 import type { ServiceOption, PackOption, ComboOption } from "./page"
@@ -174,6 +176,11 @@ export default function NuevaReservaForm({
   // Lo que la clienta YA pagó, para no tener que ir después a la agenda a
   // cargarlo turno por turno. Opcional: vacío = no se registra ningún cobro.
   const [cobrado, setCobrado] = useState("")
+  // Descuento sobre el total de lista (sólo con tratamientos sueltos). Tres
+  // modos, como en la agenda: sin descuento, un porcentaje o un precio final.
+  const [descModo, setDescModo] = useState<"ninguno" | "porcentaje" | "precio-final">("ninguno")
+  const [descInput, setDescInput] = useState("")
+  const [descMotivo, setDescMotivo] = useState("")
   const [submitPending, startSubmitTransition] = useTransition()
   const [submitError, setSubmitError] = useState<string | null>(null)
   // La reserva YA se creó. Si después falla el cobro nos quedamos en la
@@ -446,6 +453,9 @@ export default function NuevaReservaForm({
       const orderedIds = selectedSlot.serviceOrder
       const resolvedStaff = selectedSlot.resolvedStaff
 
+      const desc = resolverDescuento()
+      if (desc.error) { setSubmitError(desc.error); return }
+
       const result = await createAdminBooking({
         clientId: client.mode === "existing" ? client.id : undefined,
         newClient: client.mode === "new"
@@ -459,6 +469,7 @@ export default function NuevaReservaForm({
         zoneSelections: Object.fromEntries(
           selectedServices.filter((s) => s.pricing_mode === "per_zone").map((s) => [s.id, zoneSel[s.id] ?? []])
         ),
+        discount: desc.entrada,
       })
 
       if (!result.ok) {
@@ -497,6 +508,41 @@ export default function NuevaReservaForm({
   // El combo, como el pack, se cobra UNA vez (su precio total) aunque sólo se
   // agende ahora la 1ª sesión: las demás ya están pagas.
   const grandTotalCents = totalCents + (selectedPack?.priceCents ?? 0) + (selectedCombo?.priceCents ?? 0)
+
+  // El descuento sólo existe con tratamientos sueltos: con un pack o programa
+  // adentro, ese total mezcla el pack con los tratamientos y un porcentaje
+  // sobre eso no querría decir nada.
+  const puedeDescontarAca = !selectedPack && !selectedCombo
+  /** Lo que se manda al servidor, lo que queda a cobrar y el error de pantalla (si hay). */
+  function resolverDescuento(): { entrada?: EntradaDescuento; quedaCents: number; error?: string } {
+    const lista = grandTotalCents
+    if (!puedeDescontarAca || descModo === "ninguno") return { quedaCents: lista }
+    const motivo = descMotivo.trim() || null
+    const raw = descInput.trim()
+    if (descModo === "porcentaje") {
+      // Vacío no es "sin descuento": para eso está la opción de arriba.
+      if (raw === "") return { quedaCents: lista, error: "Escribí un porcentaje, o elegí Sin descuento." }
+      const pct = parseFloat(raw)
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { quedaCents: lista, error: "Porcentaje inválido." }
+      // `step="1"` no valida nada acá (no hay <form>): el servidor rechaza los no enteros.
+      if (!Number.isInteger(pct)) return { quedaCents: lista, error: "El porcentaje tiene que ser un número entero (sin coma)." }
+      // Un 0% no es un descuento.
+      if (pct === 0) return { quedaCents: lista }
+      return { entrada: { modo: "porcentaje", pct, motivo }, quedaCents: precioConDescuento(lista, pct) }
+    }
+    if (raw === "") return { quedaCents: lista, error: "Escribí el precio final, o elegí Sin descuento." }
+    const pesos = parseFloat(raw)
+    if (!Number.isFinite(pesos) || pesos < 0) return { quedaCents: lista, error: "Monto inválido." }
+    const finalCents = Math.round(pesos * 100)
+    if (finalCents > lista)
+      return { quedaCents: lista, error: `No puede ser más que el precio de lista (${fmtPrice(lista / 100)}).` }
+    // Un precio igual al de lista tampoco es un descuento.
+    if (finalCents === lista) return { quedaCents: lista }
+    return { entrada: { modo: "precio-final", finalCents, motivo }, quedaCents: finalCents }
+  }
+  const descResuelto = resolverDescuento()
+  // Lo que realmente se cobra: con descuento si lo hay. Es la base del "Cobrado".
+  const totalACobrarCents = descResuelto.quedaCents
 
   // ── El itinerario: sesiones del pack + tratamientos, en orden cronológico ────
   // El horario de cada tratamiento sale de `slot.starts` (lo que resolvió el
@@ -1352,7 +1398,7 @@ export default function NuevaReservaForm({
               </div>
               <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)", fontSize: 13, display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "var(--ink-mute)" }}>Total</span>
-                <strong>{fmtPrice(grandTotalCents / 100)}</strong>
+                <strong>{fmtPrice(totalACobrarCents / 100)}</strong>
               </div>
             </div>
 
@@ -1382,6 +1428,95 @@ export default function NuevaReservaForm({
               </div>
             )}
 
+            {puedeDescontarAca && (
+              <div style={{ marginBottom: 24 }}>
+                <label style={{ display: "block", fontSize: 12, color: "var(--ink-mute)", marginBottom: 6 }}>
+                  Descuento (opcional)
+                </label>
+                <div style={{ fontSize: 13, color: "var(--ink-mute)", marginBottom: 8 }}>
+                  Precio de lista: {fmtPrice(grandTotalCents / 100)}
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                    <input
+                      type="radio"
+                      name="desc-modo"
+                      checked={descModo === "ninguno"}
+                      onChange={() => { setDescModo("ninguno"); setDescInput("") }}
+                    />
+                    Sin descuento
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                    <input
+                      type="radio"
+                      name="desc-modo"
+                      checked={descModo === "porcentaje"}
+                      onChange={() => { setDescModo("porcentaje"); setDescInput("") }}
+                    />
+                    Un porcentaje
+                    {descModo === "porcentaje" && (
+                      <>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="1"
+                          className="adm-input"
+                          value={descInput}
+                          onChange={(e) => setDescInput(e.target.value)}
+                          style={{ width: 80, fontSize: 13, textAlign: "right" }}
+                        />
+                        <span style={{ color: "var(--ink-mute)" }}>% off</span>
+                      </>
+                    )}
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                    <input
+                      type="radio"
+                      name="desc-modo"
+                      checked={descModo === "precio-final"}
+                      onChange={() => { setDescModo("precio-final"); setDescInput("") }}
+                    />
+                    Un precio final
+                    {descModo === "precio-final" && (
+                      <>
+                        <span style={{ color: "var(--ink-mute)" }}>$</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          className="adm-input"
+                          value={descInput}
+                          onChange={(e) => setDescInput(e.target.value)}
+                          style={{ width: 120, fontSize: 13, textAlign: "right" }}
+                        />
+                      </>
+                    )}
+                  </label>
+                </div>
+                {descModo !== "ninguno" && (
+                  <>
+                    <input
+                      type="text"
+                      className="adm-input"
+                      value={descMotivo}
+                      onChange={(e) => setDescMotivo(e.target.value)}
+                      placeholder="Motivo (opcional)"
+                      maxLength={120}
+                      style={{ width: "100%", fontSize: 13, marginTop: 10 }}
+                    />
+                    {descResuelto.error && descInput.trim() !== "" ? (
+                      <p style={{ fontSize: 12, color: "#8c463c", margin: "6px 0 0" }}>{descResuelto.error}</p>
+                    ) : descResuelto.entrada ? (
+                      <p style={{ fontSize: 12, color: "var(--ink-mute)", margin: "6px 0 0" }}>
+                        Va a quedar: {fmtPrice(descResuelto.quedaCents / 100)}
+                      </p>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            )}
+
             {/* Cobro en el momento: evita tener que ir después a la agenda a
                 cargarlo turno por turno. Se reparte en orden cronológico
                 (llena un turno antes de pasar al siguiente); el turno sigue
@@ -1403,10 +1538,10 @@ export default function NuevaReservaForm({
                   style={{ width: 140, fontSize: 13, textAlign: "right" }}
                 />
                 <span style={{ fontSize: 12, color: "var(--ink-mute)" }}>
-                  de {fmtPrice(grandTotalCents / 100)}
+                  de {fmtPrice(totalACobrarCents / 100)}
                 </span>
               </div>
-              {Number(cobrado) > grandTotalCents / 100 && (
+              {Number(cobrado) > totalACobrarCents / 100 && (
                 <p style={{ fontSize: 12, color: "#8c463c", margin: "6px 0 0" }}>
                   Te pasás del total de la compra.
                 </p>
