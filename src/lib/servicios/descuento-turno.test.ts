@@ -6,6 +6,7 @@ import {
   baseDeLaCuenta,
   type ContextoDescuento,
 } from "./descuento-turno"
+import { pesosTexto } from "./descuentos"
 
 const base: ContextoDescuento = {
   listaCents: 9_000_000,
@@ -125,13 +126,13 @@ describe("textoDescuentoClienta", () => {
   it("con porcentaje dice la lista, el porcentaje y en cuánto le queda", () => {
     expect(
       textoDescuentoClienta({ totalCents: 3_400_000, listCents: 4_000_000, discountPct: 15 }, fmt)
-    ).toBe("Precio de lista $40000 · 15% off · Te queda en $34000")
+    ).toBe("Este turno: precio de lista $40000 · 15% off · precio final $34000")
   })
 
   it("sin porcentaje (precio final a mano) omite el '% off'", () => {
     expect(
       textoDescuentoClienta({ totalCents: 3_000_000, listCents: 4_000_000, discountPct: null }, fmt)
-    ).toBe("Precio de lista $40000 · Te queda en $30000")
+    ).toBe("Este turno: precio de lista $40000 · precio final $30000")
   })
 
   it("un turno sin descuento no dice nada", () => {
@@ -151,6 +152,28 @@ describe("textoDescuentoClienta", () => {
   it("un turno regalado dice que le queda en $0", () => {
     expect(
       textoDescuentoClienta({ totalCents: 0, listCents: 4_000_000, discountPct: 100 }, fmt)
-    ).toBe("Precio de lista $40000 · 100% off · Te queda en $0")
+    ).toBe("Este turno: precio de lista $40000 · 100% off · precio final $0")
+  })
+})
+
+describe("textoDescuentoClienta, con el formateador de verdad", () => {
+  // Los tests de arriba usan un fmt de juguete, así que ninguno fija la FRASE
+  // que la clienta recibe de verdad ni atraparía un `pesosTexto(cents / 100)`
+  // mal puesto en el mail.
+  it("arma la frase tal cual le llega a la clienta", () => {
+    expect(
+      textoDescuentoClienta(
+        { totalCents: 3_400_000, listCents: 4_000_000, discountPct: 15 },
+        pesosTexto
+      )
+    ).toBe("Este turno: precio de lista $40.000 · 15% off · precio final $34.000")
+  })
+
+  // Datos dados vuelta (no deberían existir): hoy los tapa el `<=`, y este test
+  // existe para que un futuro `===` no empiece a mandar frases absurdas.
+  it("con la lista POR DEBAJO del total no dice nada", () => {
+    expect(
+      textoDescuentoClienta({ totalCents: 4_000_000, listCents: 1_000, discountPct: null }, pesosTexto)
+    ).toBeNull()
   })
 })

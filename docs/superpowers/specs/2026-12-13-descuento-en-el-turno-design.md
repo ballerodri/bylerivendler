@@ -272,6 +272,26 @@ porcentaje, ni el motivo. Como esas pantallas ya leen `total_cents`, les sale
 solo: no hay que tocar los mails, el portal ni el itinerario. Si algún día se
 quiere mostrar el ahorro, se agrega encima sin rehacer nada.
 
+> **Corrección (14-dic, al día siguiente): el usuario cambió esto para el
+> MAIL.** Se agrega encima, como decía el párrafo de arriba. Dos precisiones
+> sobre la premisa, porque la primera versión de esta sección la dejó mal:
+>
+> - El mail de confirmación **nunca mostró ningún precio**, ni el final:
+>   `confirm-purchase.ts` no llevaba plata. Así que esto no fue "mostrar también
+>   la lista", fue meter plata en un mail que no tenía.
+> - **Sólo en los turnos CON descuento.** Un turno normal sigue sin hablar de
+>   plata, byte por byte igual que antes. Un turno con descuento suma un
+>   renglón: `Este turno: precio de lista $40.000 · 15% off · precio final
+>   $34.000`.
+> - **"Este turno:" no es relleno.** Una compra puede tener un turno con
+>   descuento y otro sin, y entonces ese renglón es el único número del mail;
+>   sin esas dos palabras la clienta lo lee como el total de la compra.
+> - **El motivo sigue sin salir nunca.** El anti-objetivo 3 no se tocó: el mail
+>   ni siquiera trae `discount_reason` de la base.
+>
+> El portal y el resto de los mails **no** cambiaron: siguen mostrando sólo el
+> precio final.
+
 ## 12. Packs y programas: por qué quedan afuera
 
 El precio de un pack no vive en el turno: vive en `pack_purchases`, y las

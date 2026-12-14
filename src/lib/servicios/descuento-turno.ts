@@ -132,16 +132,25 @@ export function textoDescuento(
 
 /**
  * El mismo dato, pero dicho para la CLIENTA, en el mail de confirmación:
- * "Precio de lista $40.000 · 15% off · Te queda en $34.000".
+ * "Este turno: precio de lista $40.000 · 15% off · precio final $34.000".
  *
  * Es otra función y no un parámetro de `textoDescuento` porque son dos
  * públicos distintos: el panel escribe corto para una fila de agenda, y acá se
  * le está contando a alguien que le hicieron un precio. El motivo NUNCA entra
  * acá — es del salón (anti-objetivo 3 de la spec).
  *
+ * Arranca con "Este turno:" a propósito. Una compra puede tener dos turnos, uno
+ * con descuento y otro sin, y entonces este renglón es el ÚNICO número del mail:
+ * sin esas dos palabras la clienta lo lee como el total de la compra y le falta
+ * la plata del otro turno. Lo mismo con un turno de varios tratamientos juntos,
+ * donde el renglón cuelga del primero.
+ *
+ * Y dice "precio final" y no "te queda en": en la reserva web la clienta ya
+ * transfirió una seña, así que "te queda" se puede leer como "te falta pagar".
+ *
  * Devuelve null si el turno no tiene descuento, y también si el descuento no
- * descuenta nada (lista igual al total): un renglón que dice "te queda en" el
- * mismo número que la lista confunde en vez de ayudar.
+ * descuenta nada: un renglón donde los dos números son iguales confunde en vez
+ * de ayudar.
  */
 export function textoDescuentoClienta(
   args: { totalCents: number; listCents: number | null; discountPct: number | null },
@@ -150,5 +159,5 @@ export function textoDescuentoClienta(
   if (args.listCents == null) return null
   if (args.listCents <= args.totalCents) return null
   const off = args.discountPct == null ? "" : ` · ${args.discountPct}% off`
-  return `Precio de lista ${fmt(args.listCents)}${off} · Te queda en ${fmt(args.totalCents)}`
+  return `Este turno: precio de lista ${fmt(args.listCents)}${off} · precio final ${fmt(args.totalCents)}`
 }

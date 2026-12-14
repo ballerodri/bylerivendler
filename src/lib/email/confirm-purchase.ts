@@ -199,7 +199,9 @@ export async function sendGroupConfirmationEmail(
     // pantalla de éxito y el portal): todas las filas cronológicas juntas,
     // SIN separar el pack de los tratamientos — la usuaria no quiere esa
     // división. Encabezado de día una sola vez (o uno por día en "separados").
-    // SIN plata: la compra ya está saldada/señada, acá solo se confirma.
+    // SIN plata, con UNA excepción: un turno con descuento suma su renglón de
+    // ahorro (14-dic). La compra ya está saldada/señada, así que acá no se
+    // cobra nada; ese renglón está para que la clienta vea el regalo.
     const rows = buildItinerary(
       live.map((a) => ({
         id: a.id,

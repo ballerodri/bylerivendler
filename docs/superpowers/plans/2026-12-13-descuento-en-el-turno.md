@@ -14,7 +14,7 @@
 
 - **`AGENTS.md`: esta no es la Next.js que conocés.** Antes de escribir código, leer la guía que corresponda en `node_modules/next/dist/docs/`. Hacer caso a los avisos de deprecación.
 - **`appointment_services.price_cents` NO SE TOCA NUNCA.** Es la decisión central de la spec (§3): el descuento lo absorbe el salón, la comisión sigue sobre el precio de lista. Cualquier tarea que escriba esa columna está mal.
-- **No se tocan los mails, el portal ni el itinerario.** Ya leen `total_cents`: el precio con descuento les sale solo (spec §11).
+- **No se tocan los mails, el portal ni el itinerario.** Ya leen `total_cents`: el precio con descuento les sale solo (spec §11). ⚠️ **Corrección del 14-dic, un día después de desplegar esto:** el usuario pidió que el **mail de confirmación** sí muestre el ahorro, y se hizo (ver la corrección en spec §11). Sólo ese mail y sólo en los turnos con descuento; el portal y el resto de los mails siguen igual.
 - **Los tests se corren en PowerShell**, nunca en Git Bash: `npx vitest run` explota ahí con "Cannot read properties of undefined (reading 'config')" en *todos* los archivos, incluso los que no se tocaron.
 - **`vitest.config.ts` no tiene el alias `@/`.** Dentro de `src/lib/servicios/` los imports entre módulos van relativos (`./descuentos`), y un módulo puro **no puede importar nada de `@/app/...`**.
 - **`npm run lint` ya falla** con 12 errores de `react-hooks/set-state-in-effect` en `src/app/reserva/screens.tsx`, que no se tocan. El portón es `npx eslint <solo los archivos tocados>`.
