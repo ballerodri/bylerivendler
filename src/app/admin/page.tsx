@@ -224,6 +224,8 @@ export default async function AdminTodayPage() {
                     totalCents={a.total_cents}
                     listCents={a.list_cents}
                     discountPct={a.discount_pct}
+                    discountReason={a.discount_reason}
+                    puedeDescontar={!staffProfile?.isProfessionalOnly}
                     comboLinked={!!a.combo_purchase_id}
                     paidCents={a.paid_cents}
                     packLinked={!!a.pack_purchase_id}

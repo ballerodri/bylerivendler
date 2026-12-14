@@ -382,6 +382,8 @@ export default async function AdminTurnosPage({
             totalCents={a.total_cents}
             listCents={a.list_cents}
             discountPct={a.discount_pct}
+            discountReason={a.discount_reason}
+            puedeDescontar={!staffProfile?.isProfessionalOnly}
             comboLinked={!!a.combo_purchase_id}
             paidCents={a.paid_cents}
             matchingPacks={packsForAppt(a)}
@@ -527,6 +529,8 @@ export default async function AdminTurnosPage({
                     totalCents={a.total_cents}
                     listCents={a.list_cents}
                     discountPct={a.discount_pct}
+                    discountReason={a.discount_reason}
+                    puedeDescontar={!staffProfile?.isProfessionalOnly}
                     comboLinked={!!a.combo_purchase_id}
                     paidCents={a.paid_cents}
                     matchingPacks={packsForAppt(a)}

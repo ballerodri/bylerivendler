@@ -134,6 +134,8 @@ export default function StatusActions({
   comboLinked = false,
   listCents = null,
   discountPct = null,
+  discountReason = null,
+  puedeDescontar = true,
   professionals,
   services,
   hideConfirmButton = false,
@@ -155,6 +157,13 @@ export default function StatusActions({
   listCents?: number | null
   /** Porcentaje de descuento, si se cargó como porcentaje. */
   discountPct?: number | null
+  /** Motivo interno guardado del descuento; se precarga al editarlo para que
+   *  corregir el número no lo borre. */
+  discountReason?: string | null
+  /** Si el usuario puede hacer descuentos (admin/recepción). Por defecto sí:
+   *  omitirlo no esconde la función a la dueña; el servidor igual rechaza a
+   *  una profesional. Las pantallas lo pasan siempre. */
+  puedeDescontar?: boolean
   professionals?: { id: string; full_name: string }[]
   services?: { serviceId: string; serviceName: string; staffId: string | null; staffName: string | null }[]
   /** En la agenda agrupada por compra, el "Confirmar" por turno se esconde:
@@ -228,6 +237,8 @@ export default function StatusActions({
   // descuento, si no el total actual.
   const baseCents = listCents ?? totalCents
   const tieneDescuento = listCents != null
+  // Pack o programa: el descuento ya no se puede fijar, solo quitar.
+  const descuentoBloqueado = packLinked || comboLinked
 
   const abrirDescuento = () => {
     setError(null)
@@ -241,7 +252,7 @@ export default function StatusActions({
       setDescModo("porcentaje")
       setDescInput("")
     }
-    setDescMotivo("")
+    setDescMotivo(discountReason ?? "")
     setDescuentoOpen(true)
   }
 
@@ -354,6 +365,21 @@ export default function StatusActions({
       quedaCents = descModo === "porcentaje"
         ? precioConDescuento(baseCents, num)
         : Math.round(num * 100)
+    }
+    if (descuentoBloqueado) {
+      // Turno de pack o programa con un descuento heredado: solo se puede quitar.
+      return (
+        <>
+          <span style={{ fontSize: 12, color: "var(--ink-mute)", whiteSpace: "nowrap" }}>
+            Precio de lista: {peso(baseCents)}. Este turno es de un {packLinked ? "pack" : "programa"}: el descuento solo se puede quitar.
+          </span>
+          <button type="button" className="adm-btn adm-btn--ghost" disabled={pending} onClick={quitarDescuento}>
+            Quitar descuento
+          </button>
+          <button className="adm-btn" onClick={closeDescuento}>Cancelar</button>
+          {error && <span style={{ fontSize: 10, color: "#8c463c" }}>{error}</span>}
+        </>
+      )
     }
     return (
       <>
@@ -515,7 +541,9 @@ export default function StatusActions({
   const canReassign = !!services && services.length > 0
   // Una sesión de pack o de programa no admite descuento (el servidor igual lo
   // rechaza; se esconde para no ofrecer algo que va a fallar).
-  const canDescontar = !packLinked && !comboLinked && baseCents > 0
+  // Excepción: si ya tiene descuento, la entrada queda para poder QUITARLO
+  // (p. ej. se vinculó a un pack al completar y conservó el descuento).
+  const canDescontar = puedeDescontar && ((!descuentoBloqueado && baseCents > 0) || tieneDescuento)
 
   // Cantidad de ítems del menú (para decidir si abre hacia arriba).
   const menuCount = secondaryActions.length + (canReschedule ? 1 : 0) + (totalCents > 0 ? 1 : 0) + (canDescontar ? 1 : 0) + (canReassign ? 1 : 0) + 1 // +Eliminar
