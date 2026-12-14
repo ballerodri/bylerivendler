@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { createClient as createAdminClient } from "@supabase/supabase-js"
 import { createClient as createSsrClient } from "@/lib/supabase/server"
-import { isStaffUser, requireAdmin } from "@/lib/staff"
+import { getStaffProfile, isStaffUser, requireAdmin } from "@/lib/staff"
+import { validarDescuento, baseDeLaCuenta, type EntradaDescuento } from "@/lib/servicios/descuento-turno"
 import { validatePayment, distributePayment } from "@/lib/servicios/payments"
 import { parseDob } from "@/lib/servicios/dob"
 import { createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } from "@/lib/google-calendar"
@@ -495,6 +496,88 @@ export async function registrarPago(
   revalidatePath("/admin")
   revalidatePath("/admin/turnos")
   revalidatePath("/admin/clientas")
+  return { ok: true }
+}
+
+/**
+ * ¿Quien llama puede hacer descuentos? Admin y recepción sí; una profesional
+ * sola, no. Mismo criterio que `quienLlama()` de giftcards/actions.ts.
+ *
+ * Es un solo lugar a propósito: `createAdminBooking` necesita el mismo chequeo
+ * y dos copias del mismo candado de permisos es un defecto.
+ */
+async function puedeDescontar(): Promise<boolean> {
+  const ssr = await createSsrClient()
+  const {
+    data: { user },
+  } = await ssr.auth.getUser()
+  if (!user) return false
+  const perfil = await getStaffProfile(user.id)
+  return !!perfil && !perfil.isProfessionalOnly
+}
+
+/**
+ * Pone, edita o quita el descuento de un turno ya cargado. Quitar es
+ * `{ modo: "ninguno" }`. Las reglas viven en `validarDescuento`; acá sólo se
+ * arma un contexto honesto y se escribe.
+ *
+ * NO toca `appointment_services.price_cents` (la comisión sigue sobre la
+ * lista) ni `deposit_cents`.
+ */
+export async function aplicarDescuento(
+  appointmentId: string,
+  entrada: EntradaDescuento
+): Promise<{ ok: boolean; error?: string }> {
+  if (!(await puedeDescontar())) return { ok: false, error: "No tenés permiso para hacer descuentos." }
+  const admin = adminClient()
+
+  const { data: appt } = await admin
+    .from("appointments")
+    .select("total_cents, paid_cents, list_cents, pack_purchase_id, combo_purchase_id")
+    .eq("id", appointmentId)
+    .maybeSingle()
+  if (!appt) return { ok: false, error: "Turno no encontrado." }
+
+  // Factura viva: `limit(1)` + largo, NO `maybeSingle()` (tras anular hay dos
+  // filas y `maybeSingle` devolvería null, abriendo la guarda).
+  const { data: vivas } = await admin
+    .from("invoices")
+    .select("id")
+    .eq("appointment_id", appointmentId)
+    .eq("cbte_tipo", 11)
+    .eq("estado", "emitida")
+    .eq("anulada", false)
+    .limit(1)
+
+  const v = validarDescuento(entrada, {
+    // Nunca el total ya rebajado como base: si hay descuento, la base es la lista.
+    listaCents: baseDeLaCuenta({
+      listCents: appt.list_cents as number | null,
+      totalCents: appt.total_cents as number,
+    }),
+    paidCents: (appt.paid_cents as number | null) ?? 0,
+    esDePackOPrograma: !!appt.pack_purchase_id || !!appt.combo_purchase_id,
+    tieneFacturaViva: !!vivas && vivas.length > 0,
+  })
+  if (!v.ok) return { ok: false, error: v.error }
+
+  const { data: updated, error } = await admin
+    .from("appointments")
+    .update({
+      total_cents: v.valor.totalCents,
+      list_cents: v.valor.listCents,
+      discount_pct: v.valor.discountPct,
+      discount_reason: v.valor.discountReason,
+    })
+    .eq("id", appointmentId)
+    .eq("total_cents", appt.total_cents as number)
+    .select("id")
+  if (error) return { ok: false, error: error.message }
+  if (!updated?.length)
+    return { ok: false, error: "El turno cambió mientras lo editabas. Volvé a intentar." }
+
+  revalidatePath("/admin")
+  revalidatePath("/admin/turnos")
   return { ok: true }
 }
 
