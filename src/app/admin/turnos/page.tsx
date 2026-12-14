@@ -5,6 +5,7 @@ import { getStaffProfile } from "@/lib/staff"
 import StatusActions from "../_components/status-actions"
 import ConfirmPurchaseButton from "../_components/confirm-purchase-button"
 import PaidBadge from "../_components/paid-badge"
+import { textoDescuento } from "@/lib/servicios/descuento-turno"
 import ResendConfirmationButton from "../_components/resend-confirmation-button"
 import { fmtPrice } from "../../reserva/data"
 import { clientWhatsappLink } from "@/lib/whatsapp"
@@ -27,6 +28,11 @@ type ApptRow = {
   duration_min: number
   total_cents: number
   paid_cents: number
+  /** Descuento del turno: list_cents null = sin descuento. El motivo es interno. */
+  list_cents: number | null
+  discount_pct: number | null
+  discount_reason: string | null
+  combo_purchase_id: string | null
   pack_purchase_id: string | null
   booking_group_id: string | null
   /** Cuándo salió el mail de confirmación de la compra (null = no salió). */
@@ -135,6 +141,7 @@ export default async function AdminTurnosPage({
   let q = admin.from("appointments").select(
     `
       id, starts_at, status, duration_min, total_cents, paid_cents, pack_purchase_id, booking_group_id,
+      list_cents, discount_pct, discount_reason, combo_purchase_id,
       confirmation_email_sent_at,
       client:clients(id, first_name, last_name, phone, email),
       appointment_services(
@@ -306,6 +313,15 @@ export default async function AdminTurnosPage({
                 {a.duration_min} min · <strong style={{ color: "var(--ink)" }}>{fmtPrice(a.total_cents / 100)}</strong>
                 <PaidBadge paidCents={a.paid_cents} totalCents={a.total_cents} status={a.status} />
               </div>
+              {(() => {
+                const lista = textoDescuento({ listCents: a.list_cents, discountPct: a.discount_pct }, (c) => fmtPrice(c / 100))
+                return lista ? (
+                  <div style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 2 }}>
+                    {lista}
+                    {a.discount_reason && <> · Motivo: {a.discount_reason}</>}
+                  </div>
+                ) : null
+              })()}
             </div>
           ) : (
             <div className="adm-sub" style={{ fontSize: 13 }}>
@@ -315,6 +331,15 @@ export default async function AdminTurnosPage({
               )}
               {" · "}{a.duration_min} min · <strong style={{ color: "var(--ink)" }}>{fmtPrice(a.total_cents / 100)}</strong>
               <PaidBadge paidCents={a.paid_cents} totalCents={a.total_cents} status={a.status} />
+              {(() => {
+                const lista = textoDescuento({ listCents: a.list_cents, discountPct: a.discount_pct }, (c) => fmtPrice(c / 100))
+                return lista ? (
+                  <div style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 2 }}>
+                    {lista}
+                    {a.discount_reason && <> · Motivo: {a.discount_reason}</>}
+                  </div>
+                ) : null
+              })()}
             </div>
           )}
         </div>
@@ -355,6 +380,9 @@ export default async function AdminTurnosPage({
             currentStatus={a.status}
             startedByTime={haComenzado(a.status, a.starts_at, nowMs)}
             totalCents={a.total_cents}
+            listCents={a.list_cents}
+            discountPct={a.discount_pct}
+            comboLinked={!!a.combo_purchase_id}
             paidCents={a.paid_cents}
             matchingPacks={packsForAppt(a)}
             packLinked={!!a.pack_purchase_id}
@@ -473,6 +501,15 @@ export default async function AdminTurnosPage({
                     )
                   })()}
                 </div>
+                {(() => {
+                  const lista = textoDescuento({ listCents: a.list_cents, discountPct: a.discount_pct }, (c) => fmtPrice(c / 100))
+                  return lista ? (
+                    <div style={{ fontSize: 12, color: "var(--ink-mute)", marginTop: 2 }}>
+                      {lista}
+                      {a.discount_reason && <> · Motivo: {a.discount_reason}</>}
+                    </div>
+                  ) : null
+                })()}
                 <div className="adm-actions" style={{ justifyContent: "flex-start", marginTop: 4 }}>
                   {/* El recordatorio por WhatsApp sólo para turnos confirmados que
                       todavía NO empezaron. */}
@@ -488,6 +525,9 @@ export default async function AdminTurnosPage({
                     currentStatus={a.status}
                     startedByTime={haComenzado(a.status, a.starts_at, nowMs)}
                     totalCents={a.total_cents}
+                    listCents={a.list_cents}
+                    discountPct={a.discount_pct}
+                    comboLinked={!!a.combo_purchase_id}
                     paidCents={a.paid_cents}
                     matchingPacks={packsForAppt(a)}
                     packLinked={!!a.pack_purchase_id}
