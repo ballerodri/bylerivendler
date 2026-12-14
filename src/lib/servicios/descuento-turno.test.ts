@@ -1,0 +1,94 @@
+import { describe, it, expect } from "vitest"
+import { validarDescuento, textoDescuento, type ContextoDescuento } from "./descuento-turno"
+
+const base: ContextoDescuento = {
+  listaCents: 9_000_000,
+  paidCents: 0,
+  esDePackOPrograma: false,
+  tieneFacturaViva: false,
+}
+
+describe("validarDescuento", () => {
+  it("un porcentaje baja el total y guarda la lista", () => {
+    const r = validarDescuento({ modo: "porcentaje", pct: 30, motivo: "Premio adviento #7" }, base)
+    expect(r).toEqual({ ok: true, valor: { totalCents: 6_300_000, listCents: 9_000_000, discountPct: 30, discountReason: "Premio adviento #7" } })
+  })
+
+  it("un precio final se guarda tal cual, sin porcentaje", () => {
+    const r = validarDescuento({ modo: "precio-final", finalCents: 3_000_000 }, base)
+    expect(r).toEqual({ ok: true, valor: { totalCents: 3_000_000, listCents: 9_000_000, discountPct: null, discountReason: null } })
+  })
+
+  // Review Focus 1: el anti-objetivo 1. La lista que entra es SIEMPRE la de lista.
+  it("editar un descuento que ya existe recalcula desde la lista, no desde el total rebajado", () => {
+    // El turno ya está en 6.300.000 con lista 9.000.000; ahora se le pone 50%.
+    const r = validarDescuento({ modo: "porcentaje", pct: 50 }, { ...base, listaCents: 9_000_000 })
+    expect(r.ok && r.valor.totalCents).toBe(4_500_000) // no 3.150.000
+  })
+
+  // Review Focus 4
+  it("quitar el descuento devuelve el total a la lista y limpia las tres columnas", () => {
+    const r = validarDescuento({ modo: "ninguno" }, base)
+    expect(r).toEqual({ ok: true, valor: { totalCents: 9_000_000, listCents: null, discountPct: null, discountReason: null } })
+  })
+
+  // Review Focus 2
+  it("rechaza un precio final por debajo de lo ya cobrado, diciendo cuánto hay cobrado", () => {
+    const r = validarDescuento({ modo: "precio-final", finalCents: 1_000_000 }, { ...base, paidCents: 5_000_000 })
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.error).toContain("50.000")
+  })
+
+  // Review Focus 3
+  it("rechaza un precio final por encima de la lista", () => {
+    expect(validarDescuento({ modo: "precio-final", finalCents: 9_000_001 }, base).ok).toBe(false)
+  })
+
+  it("rechaza un porcentaje fuera de 0 a 100", () => {
+    expect(validarDescuento({ modo: "porcentaje", pct: 101 }, base).ok).toBe(false)
+    expect(validarDescuento({ modo: "porcentaje", pct: -1 }, base).ok).toBe(false)
+    expect(validarDescuento({ modo: "porcentaje", pct: 12.5 }, base).ok).toBe(false)
+    expect(validarDescuento({ modo: "porcentaje", pct: null }, base).ok).toBe(false)
+  })
+
+  // Review Focus 5
+  it("sobre una lista de $0 no explota: queda en $0", () => {
+    const r = validarDescuento({ modo: "porcentaje", pct: 30 }, { ...base, listaCents: 0 })
+    expect(r.ok && r.valor.totalCents).toBe(0)
+  })
+
+  it("100% deja el turno en $0, y es válido", () => {
+    expect(validarDescuento({ modo: "porcentaje", pct: 100 }, base)).toMatchObject({ ok: true, valor: { totalCents: 0 } })
+  })
+
+  it("un turno con factura viva no acepta NI poner NI quitar", () => {
+    const ctx = { ...base, tieneFacturaViva: true }
+    expect(validarDescuento({ modo: "porcentaje", pct: 30 }, ctx).ok).toBe(false)
+    expect(validarDescuento({ modo: "ninguno" }, ctx).ok).toBe(false)
+  })
+
+  // Spec §10.4: la regla del pack vale para poner y editar, NO para quitar.
+  it("una sesión de pack no acepta un descuento, pero sí que se lo quiten", () => {
+    const ctx = { ...base, esDePackOPrograma: true }
+    expect(validarDescuento({ modo: "porcentaje", pct: 30 }, ctx).ok).toBe(false)
+    expect(validarDescuento({ modo: "ninguno" }, ctx).ok).toBe(true)
+  })
+
+  it("el motivo se recorta y vacío pasa a null", () => {
+    const r = validarDescuento({ modo: "porcentaje", pct: 30, motivo: "   " }, base)
+    expect(r.ok && r.valor.discountReason).toBeNull()
+  })
+})
+
+describe("textoDescuento", () => {
+  const fmt = (c: number) => `$${c / 100}`
+  it("con porcentaje dice la lista y el porcentaje", () => {
+    expect(textoDescuento({ listCents: 9_000_000, discountPct: 30 }, fmt)).toBe("lista $90000 · 30% off")
+  })
+  it("sin porcentaje dice sólo la lista", () => {
+    expect(textoDescuento({ listCents: 9_000_000, discountPct: null }, fmt)).toBe("lista $90000")
+  })
+  it("sin descuento no dice nada", () => {
+    expect(textoDescuento({ listCents: null, discountPct: null }, fmt)).toBeNull()
+  })
+})

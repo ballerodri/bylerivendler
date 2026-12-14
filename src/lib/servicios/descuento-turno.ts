@@ -1,0 +1,117 @@
+/**
+ * El descuento en un turno: el salón cobra menos que el precio de lista.
+ *
+ * Un solo camino para poner, editar y quitar: quitar es `modo: "ninguno"`. Así
+ * los candados protegen los tres casos y no hay una rama sin probar.
+ *
+ * El descuento lo absorbe el salón: `appointment_services.price_cents` no se
+ * toca y la comisión de la profesional sigue corriendo sobre la lista. Este
+ * módulo sólo calcula los cuatro valores de `appointments`; no escribe nada.
+ */
+
+import { precioConDescuento, pesos } from "./descuentos"
+
+export type ModoDescuento = "ninguno" | "porcentaje" | "precio-final"
+
+export type EntradaDescuento = {
+  modo: ModoDescuento
+  /** Sólo en modo "porcentaje". Tal como lo escribió la usuaria, sin validar. */
+  pct?: number | null
+  /** Sólo en modo "precio-final", EN CENTAVOS. */
+  finalCents?: number | null
+  motivo?: string | null
+}
+
+export type ContextoDescuento = {
+  /** El precio de LISTA del turno: `list_cents` si ya tiene descuento, si no `total_cents`. */
+  listaCents: number
+  /** Lo ya registrado como cobrado (`paid_cents`). */
+  paidCents: number
+  /** Es una sesión de un pack o de un programa. */
+  esDePackOPrograma: boolean
+  /** Tiene una Factura C emitida y no anulada. */
+  tieneFacturaViva: boolean
+}
+
+/** Los cuatro valores que se escriben en `appointments`. `listCents: null` = el turno queda sin descuento. */
+export type DescuentoResuelto = {
+  totalCents: number
+  listCents: number | null
+  discountPct: number | null
+  discountReason: string | null
+}
+
+type Resultado = { ok: true; valor: DescuentoResuelto } | { ok: false; error: string }
+
+/**
+ * Resuelve primero qué quedaría escrito según el modo y recién después aplica
+ * los candados sobre ese resultado: así la regla del pack distingue poner un
+ * descuento (se rechaza) de quitarlo (se permite).
+ */
+export function validarDescuento(entrada: EntradaDescuento, ctx: ContextoDescuento): Resultado {
+  // Una factura emitida ya dice un monto: cambiarlo en cualquier sentido la deja mal.
+  if (ctx.tieneFacturaViva)
+    return {
+      ok: false,
+      error: "Este turno ya tiene una factura emitida. Anulala primero para cambiar el precio.",
+    }
+
+  const motivo = entrada.motivo?.trim() || null
+  let valor: DescuentoResuelto
+
+  if (entrada.modo === "ninguno") {
+    valor = { totalCents: ctx.listaCents, listCents: null, discountPct: null, discountReason: null }
+  } else if (entrada.modo === "porcentaje") {
+    const pct = entrada.pct
+    if (pct == null || !Number.isInteger(pct) || pct < 0 || pct > 100)
+      return { ok: false, error: "El porcentaje tiene que ser un número entero de 0 a 100." }
+    valor = {
+      totalCents: precioConDescuento(ctx.listaCents, pct),
+      listCents: ctx.listaCents,
+      discountPct: pct,
+      discountReason: motivo,
+    }
+  } else {
+    const final = entrada.finalCents
+    if (final == null || !Number.isInteger(final) || final < 0)
+      return { ok: false, error: "El precio final no es válido." }
+    if (final > ctx.listaCents)
+      return {
+        ok: false,
+        error: `El precio final no puede ser mayor al de lista (${pesos(ctx.listaCents)}).`,
+      }
+    valor = {
+      totalCents: final,
+      listCents: ctx.listaCents,
+      discountPct: null,
+      discountReason: motivo,
+    }
+  }
+
+  // Sólo se rechaza PONER un descuento en una sesión de pack: el precio del pack
+  // no se mueve entre turnos. Quitarlo (listCents null) siempre se deja.
+  if (ctx.esDePackOPrograma && valor.listCents !== null)
+    return {
+      ok: false,
+      error: "Las sesiones de un pack o programa no admiten descuento: el precio va por el pack.",
+    }
+
+  // El total nunca puede quedar por debajo de lo ya cobrado.
+  if (valor.totalCents < ctx.paidCents)
+    return {
+      ok: false,
+      error: `Ya hay ${pesos(ctx.paidCents)} cobrados, y el nuevo precio (${pesos(valor.totalCents)}) queda por debajo.`,
+    }
+
+  return { ok: true, valor }
+}
+
+/** "lista $90.000 · 30% off", o "lista $90.000" sin porcentaje, o null si no hay descuento. */
+export function textoDescuento(
+  args: { listCents: number | null; discountPct: number | null },
+  fmt: (cents: number) => string
+): string | null {
+  if (args.listCents == null) return null
+  const lista = `lista ${fmt(args.listCents)}`
+  return args.discountPct == null ? lista : `${lista} · ${args.discountPct}% off`
+}
