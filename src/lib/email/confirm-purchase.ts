@@ -3,6 +3,8 @@ import { Resend } from "resend"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { ADDRESS_FULL, MAPS_LINK } from "@/lib/location"
 import { buildItinerary } from "@/lib/servicios/purchase-itinerary"
+import { textoDescuentoClienta } from "@/lib/servicios/descuento-turno"
+import { pesosTexto } from "@/lib/servicios/descuentos"
 import {
   FROM,
   SITE,
@@ -35,6 +37,11 @@ type GroupApptRow = {
   starts_at: string
   status: string
   duration_min: number | null
+  /** Lo que vale el turno de verdad (ya con descuento, si tiene). */
+  total_cents: number
+  /** Lo que valía a precio de lista. null = este turno no tiene descuento. */
+  list_cents: number | null
+  discount_pct: number | null
   pack_purchase_id: string | null
   combo_purchase_id: string | null
   combo_session_no: number | null
@@ -78,7 +85,8 @@ export async function sendGroupConfirmationEmail(
   const { data } = await admin
     .from("appointments")
     .select(
-      `id, starts_at, status, duration_min, pack_purchase_id, combo_purchase_id, combo_session_no, client_id,
+      `id, starts_at, status, duration_min, total_cents, list_cents, discount_pct,
+       pack_purchase_id, combo_purchase_id, combo_session_no, client_id,
        appointment_services(starts_at, duration_min, service:services(name), staff:staff(id, full_name, email, active))`
     )
     .eq("booking_group_id", bookingGroupId)
@@ -230,6 +238,12 @@ export async function sendGroupConfirmationEmail(
       )
     }
 
+    // El renglón del descuento, por TURNO y no por fila: un turno "juntos"
+    // produce una fila por pata, y repetir "Precio de lista…" debajo de cada
+    // una sería gritarle el descuento tres veces a la misma persona.
+    const porAppt = new Map(live.map((a) => [a.id, a]))
+    const descuentoYaDicho = new Set<string>()
+
     let lastDate = ""
     const turnoBlocks = rows
       .map((r) => {
@@ -241,7 +255,23 @@ export async function sendGroupConfirmationEmail(
         lastDate = r.dateStr
         const min = r.durationMin ? ` · ${r.durationMin} min` : ""
         const prof = r.staffName ? ` · ${escape(r.staffName)}` : ""
-        return `${header}<p style="font-family:Georgia,serif;font-size:15px;margin:0 0 4px;"><span style="color:#b68a5f;">${r.hm}</span> ${escape(r.label)}<span style="font-size:13px;color:#7a6e64;">${min}${prof}</span></p>`
+
+        // Sólo si el turno tiene descuento: el mail sigue sin hablar de plata
+        // para todas las demás. El MOTIVO no sale nunca — es del salón.
+        const a = porAppt.get(r.apptId)
+        const descuento =
+          a && !descuentoYaDicho.has(r.apptId)
+            ? textoDescuentoClienta(
+                { totalCents: a.total_cents, listCents: a.list_cents, discountPct: a.discount_pct },
+                pesosTexto
+              )
+            : null
+        if (descuento) descuentoYaDicho.add(r.apptId)
+        const descuentoHtml = descuento
+          ? `<p style="font-size:13px;color:#b68a5f;margin:0 0 4px;">${escape(descuento)}</p>`
+          : ""
+
+        return `${header}<p style="font-family:Georgia,serif;font-size:15px;margin:0 0 4px;"><span style="color:#b68a5f;">${r.hm}</span> ${escape(r.label)}<span style="font-size:13px;color:#7a6e64;">${min}${prof}</span></p>${descuentoHtml}`
       })
       .join("")
 

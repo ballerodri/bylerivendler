@@ -129,3 +129,26 @@ export function textoDescuento(
   const lista = `lista ${fmt(args.listCents)}`
   return args.discountPct == null ? lista : `${lista} · ${args.discountPct}% off`
 }
+
+/**
+ * El mismo dato, pero dicho para la CLIENTA, en el mail de confirmación:
+ * "Precio de lista $40.000 · 15% off · Te queda en $34.000".
+ *
+ * Es otra función y no un parámetro de `textoDescuento` porque son dos
+ * públicos distintos: el panel escribe corto para una fila de agenda, y acá se
+ * le está contando a alguien que le hicieron un precio. El motivo NUNCA entra
+ * acá — es del salón (anti-objetivo 3 de la spec).
+ *
+ * Devuelve null si el turno no tiene descuento, y también si el descuento no
+ * descuenta nada (lista igual al total): un renglón que dice "te queda en" el
+ * mismo número que la lista confunde en vez de ayudar.
+ */
+export function textoDescuentoClienta(
+  args: { totalCents: number; listCents: number | null; discountPct: number | null },
+  fmt: (cents: number) => string
+): string | null {
+  if (args.listCents == null) return null
+  if (args.listCents <= args.totalCents) return null
+  const off = args.discountPct == null ? "" : ` · ${args.discountPct}% off`
+  return `Precio de lista ${fmt(args.listCents)}${off} · Te queda en ${fmt(args.totalCents)}`
+}
